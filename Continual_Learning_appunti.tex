@@ -1,0 +1,522 @@
+%=====================================================================
+\section{Continual Learning}
+%=====================================================================
+
+\subsection{Catastrophic Forgetting}
+\begin{definizione}[Catastrophic Forgetting]
+Il \textbf{Catastrophic Forgetting} è il fenomeno per cui una rete neurale 
+addestrata sequenzialmente su più task impara quello corrente, ma dimentica 
+rapidamente parte delle conoscenze acquisite sui task precedenti.
+\end{definizione}
+
+\textbf{CAUSA}
+La causa principale è l'algoritmo di ottimizzazione,(Gradient Descent,SGD),
+che cerca un minimo della loss del task corrente.
+
+Consideriamo due task, $A$ e $B$:
+\begin{enumerate}
+    \item SGD ottimizza la loss di $A$ trovando $W_A$.
+    \item Arrivano i dati di $B$, e l'ottimizzazione su $B$ non impone di mantenere bassa anche la loss di $A$, 
+    loss bassa su $B$ e alta su $A$.
+    \item La soluzione teorica e' quella condivisa $W_{A+B}$ che mantiene bassa la loss di entrambi i task
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-04 110152.png}
+\end{figure}
+
+\begin{definizione}[Continual Learning]
+Il \textbf{Continual Learning (CL)} studia come addestrare un modello su uno stream di dati/task che cambia nel tempo, limitando il Catastrophic Forgetting senza dover riaddestrare ogni volta il modello da zero.
+\end{definizione}
+
+La difficoltà è preservare le prestazioni sui task precedenti mentre si apprende quello nuovo, 
+idealmente senza poter riutilizzare tutti gli esempi passati.
+
+%=====================================================================
+\subsection{Formalizzazione e Obiettivo}
+%=====================================================================
+
+Un problema di classificazione in CL è suddiviso in $T$ task. Durante il task $t$, 
+gli esempi sono estratti dalla distribuzione $D_t$:
+\[
+    (x,y)\sim D_t,\qquad t\in\{1,\ldots,T\},
+\]
+
+
+L' \textit{obiettivo} e' minimizzare la somma delle loss su tutti i task visti fino al task corrente $t_c$, 
+senza poter riaccedere ai dataset precedenti (\textit{unavaileble}) $D_1, \dots, D_{t_c-1}$:
+\[
+\arg\min_\theta \sum_{t=1}^{t_c} \mathcal{L}_t, \quad \text{dove } \mathcal{L}_t = \mathbb{E}_{(x,y) \sim D_t} [l(y, f_\theta(x))]
+\]
+
+\subsection{Elastic Weight Consolidation (EWC)}
+L'\textbf{Elastic Weight Consolidation (EWC)}  limita la modifica dei
+ parametri importanti per i task già appresi, rendendoli meno plasici(Ispirato alla neuroscienz).
+
+Dopo aver appreso il task $A$, per imparare $B$ si minimizza:
+\[
+\boxed{
+\Loss(\theta)=\Loss_B(\theta)+
+\frac{\lambda}{2}\sum_i F_i
+(\theta_i-\theta_{A,i}^{*})^2
+}
+\]
+con:
+\begin{itemize}
+    \item $\Loss_B(\theta)$: loss sul task corrente, ad esempio Cross-Entropy;
+    \item $\theta_{A,i}^{*}$: valore del parametro $i$ dopo l'apprendimento di $A$;
+    \item $F_i$: stima dell'importanza del parametro $i$ per le prestazioni su $A$ (la "rigidità" della molla);
+    \item $\lambda$: iperparametro che regola il peso della regolarizzazione.
+\end{itemize}
+
+
+\subsection{Fisher Information Matrix}
+EWC stima l'importanza dei parametri usando la diagonale della \textbf{Fisher Information Matrix empirica}, calcolata nella soluzione $\theta_A^*$. La matrice è stimata dai gradienti della log-verosimiglianza:
+\[
+\mathcal{I}_{\theta_A^*}=\frac{1}{N}\sum_{n=1}^{N}
+\nabla_\theta\log p(x_A^{(n)}\mid\theta_A^*)\,
+\nabla_\theta\log p(x_A^{(n)}\mid\theta_A^*)^T.
+\]
+Nella versione diagonale di EWC:
+\[
+    F_i\simeq[\mathcal{I}_{\theta_A^*}]_{ii}.
+\]
+
+\textbf{Come si legge la formula}
+
+\begin{enumerate}
+  \item $\log p(x_A^{(n)}\mid\theta_A^\star)$ indica quanto la rete, con i
+  parametri trovati per $A$, considera probabile l'esempio $n$.
+  \item $\nabla_\theta$ è il gradiente: per ogni parametro dice di quanto
+  cambierebbe quella probabilità se lo spostassimo un pochino. È la
+  sensibilità.
+  \item Il prodotto del gradiente con se stesso trasposto dà una matrice. Sulla
+  diagonale ci sono i quadrati delle singole componenti,
+  $\big(\partial\log p/\partial\theta_i\big)^2$.
+  \item $\frac{1}{N}\sum_n$ è la media su tutti gli esempi del task $A$.
+\end{enumerate}
+
+La Fisher è teoricamente collegata alla curvatura della log-verosimiglianza (e alla derivata seconda della loss) vicino a un minimo:
+\begin{itemize}
+    \item \textbf{Curvatura/Fisher elevata}: piccoli spostamenti del parametro incidono molto sulla loss; il parametro è importante e viene penalizzato maggiormente.
+    \item \textbf{Curvatura/Fisher ridotta}: la loss varia meno; il parametro può essere modificato più liberamente.
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=0.72\linewidth,height=4.0cm,
+    xlabel={Variazione del parametro},ylabel={Loss sul task A},
+    xmin=-2,xmax=2,ymin=0,ymax=4.5,domain=-2:2,samples=100,
+    grid=major,grid style={gray!20},legend style={at={(0.5,-0.25)},anchor=north,legend columns=2}]
+\addplot[red!75!black,very thick]{4*x^2+0.15};
+\addlegendentry{Curvatura elevata}
+\addplot[blue!70!black,very thick]{0.18*x^2+0.15};
+\addlegendentry{Curvatura ridotta}
+\end{axis}
+\end{tikzpicture}
+\captionof{figure}{Una direzione ad alta curvatura rende più costoso modificare il parametro.}
+\end{center}
+
+\begin{importante}[Idea di EWC]
+EWC non blocca tutti i pesi: limita soprattutto lo spostamento dei parametri importanti per i task precedenti. Il compromesso tra conservazione e nuovo apprendimento è regolato da $\lambda$.
+\end{importante}
+
+% \begin{osservazione}[In parole semplici (non nelle slide)]
+% Immagina la rete come un mixer con migliaia di manopole: i parametri. Dopo il
+% task $A$ la rete ``suona bene''. Per imparare il task $B$ dovremo girare
+% qualche manopola, ma non tutte contano allo stesso modo:
+% \begin{itemize}
+%   \item girando di poco una manopola \textbf{importante}, il risultato su $A$
+%   peggiora molto;
+%   \item girando di poco una manopola \textbf{poco importante}, il risultato su
+%   $A$ resta quasi uguale.
+% \end{itemize}
+% La Fisher Information risponde a questa domanda: \emph{quanto è sensibile la
+% rete a una piccola modifica di questo parametro?} Per ogni parametro dà un
+% numero, e più il numero è alto, più quel parametro va protetto.
+% \end{osservazione}
+
+\begin{osservazione}[Esempio numerico]
+Due parametri, tre esempi. Gradienti della log-verosimiglianza:
+\begin{center}
+\begin{tabular}{c|c|c}
+esempio & $\partial/\partial\theta_1$ & $\partial/\partial\theta_2$\\
+\hline
+1 & $3$ & $0.1$\\
+2 & $-2$ & $-0.2$\\
+3 & $4$ & $0.1$
+\end{tabular}
+\end{center}
+\[
+  F_1=\frac{3^2+(-2)^2+4^2}{3}\approx 9.7,
+  \qquad
+  F_2=\frac{0.1^2+(-0.2)^2+0.1^2}{3}=0.02.
+\]
+$\theta_1$ ha una Fisher molto più alta: la rete è molto sensibile a lui e EWC
+lo tiene quasi fermo. $\theta_2$ può muoversi liberamente per imparare $B$.
+\end{osservazione}
+
+\begin{importante}[Da saper dire a voce]
+La Fisher Information misura, per ogni parametro, quanto la rete è sensibile a
+una sua piccola variazione sui dati del task precedente. Si stima con la media
+dei quadrati dei gradienti e di EWC si usa solo la diagonale. Un valore alto
+vuol dire parametro importante, quindi penalità alta se si sposta; un valore
+basso vuol dire che il parametro è libero di cambiare per il nuovo task.
+\end{importante}
+
+%=====================================================================
+\subsection{Benchmark, valutazione e scenari}
+%=====================================================================
+\subsubsection{Protocollo e metriche}
+La metrica comune è l'\textbf{Average Accuracy}. Sia $R_{i,j}$ l'accuratezza sul test set del task $j$ 
+dopo aver osservato l'ultimo campione del task $i$. Al termine dei $T$ task:
+\[
+\boxed{ACC=\frac{1}{T}\sum_{i=1}^{T}R_{T,i}.}
+\]
+La metrica può essere calcolata anche durante la sequenza, considerando i task osservati fino a quel momento.
+
+\subsection{Scenari di Continual Learning: Task-IL, Class-IL, Domain-IL}
+Cambia ciò che il modello sa al momento del test, e quindi la difficoltà del problema.
+
+In \textbf{Task-Incremental Learning (Task-IL)}, il task di appartenenza dell'esempio è noto al 
+test e permette di selezionare la relativa classification head. 
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-06 122602.png}
+\end{figure}
+
+In \textbf{Class-Incremental Learning (Class-IL)}, la task identity non è fornita: 
+il modello deve scegliere la classe corretta tra tutte le classi apprese,
+perciò lo scenario è più impegnativo. 
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-06 122554.png}
+\end{figure}
+
+In \textbf{Domain-Incremental Learning (Domain-IL)}, l'insieme delle classi rimane stabile, mentre ogni task introduce un \textbf{domain shift} 
+cambiando la distribuzione degli input (ad esempio per rotazione o permutazione dei pixel).
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-06 122548.png}
+\end{figure}
+
+
+\begin{importante}[Da saper dire a voce]
+Tutti e tre gli scenari addestrano i task in sequenza. Nel Task-IL al test si conosce il task, nel Class-IL no e bisogna scegliere tra tutte le classi, nel Domain-IL le classi non cambiano ma cambia la distribuzione degli input. Il corso si concentra sul Class-IL, il più studiato e il più difficile.
+\end{importante}
+%=====================================================================
+\subsection{Approcci di Continual Learning}
+%=====================================================================
+Tre grandi categorie:
+
+\begin{enumerate}
+    \item \textbf{Architectural approaches}: utilizzano sotto-modelli o parametri distinti per task differenti.
+    \item \textbf{Regularization approaches}: aggiungono termini specifici alla loss per evitare che il modello modifichi eccessivamente parametri o comportamenti importanti per i task precedenti.
+    \item \textbf{Rehearsal approaches}: conservano alcuni esempi già osservati in un buffer di memoria e li riutilizzano durante gli aggiornamenti successivi.
+\end{enumerate}
+
+Tutti i task usano gli stessi parametri. Per imparare il task nuovo la rete li modifica, e così può rovinare ciò
+che serviva ai task vecchi. Questo effetto si chiama \textbf{inter-task interference}.
+
+
+\subsection{Approcci architetturali}
+Gli approcci architetturali assegnano sotto-modelli o parametri specifici ai diversi task. A ogni 
+task nuovo corrisponde nuova capacità di apprendimento, e i parametri dei task vecchi restano fissi.
+
+
+\subsubsection{Progressive Neural Networks(PNN).} Per ogni nuovo task si crea una nuova rete
+ (\textbf{colonna}) con pesi propri, addestrata con gradient descent. Ogni strato della nuova
+  colonna può leggere gli strati delle colonne create prima (\emph{lateral connections}). 
+  Il gradiente non passa nelle colonne vecchie: vengono solo lette, quindi i loro pesi non 
+  cambiano e il nuovo apprendimento non li sovrascrive. In sintesi, una nuova colonna per ogni task.
+ 
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-06 170744.png}
+\end{figure}
+
+\textbf{Vantaggi:}
+\begin{itemize}
+    \item \textbf{Zero forgetting:} per costruzione, le colonne precedenti sono congelate 
+    e non vengono mai sovrascritte.
+    \item \textbf{Knowledge reuse:} tramite le connessioni laterali, il nuovo task riutilizza 
+    le feature già apprese senza dover ripartire da zero.
+\end{itemize}
+
+\textbf{Svantaggi:}
+\begin{itemize}
+    \item \textbf{Scarsa scalabilità:} aggiungendo una colonna per ogni task, parametri e memoria
+     esplodono rapidamente, imponendo un limite pratico al numero di task apprendibili.
+    \item \textbf{Inadatte al Class-IL:} in inferenza serve conoscere il \textit{task ID} per 
+    sapere quale colonna attivare (funzionano solo in scenari Task-IL).
+\end{itemize}
+
+\subsubsection{PackNet}
+Nelle PNN solo una piccola parte della nuova capacità aggiunta viene sfruttata davvero. Per evitare 
+che la memoria esploda, si usano tecniche di \textbf{pruning} o compressione online come la PackNet
+che sfrutta la ridondanza delle reti profonde per \textbf{impacchettare più task in una singola rete}, 
+liberando spazio tramite pruning iterativo
+
+\begin{enumerate}
+    \item \textbf{Training (Task I):} allena la rete densa usando tutti i pesi.
+    \item \textbf{Pruning:} azzera i pesi meno importanti per il Task I.
+    \item \textbf{Retraining e Freeze:} riallena i pesi rimasti per recuperare le prestazioni e \textbf{congelali} per sempre.
+    \item \textbf{Task successivi:} usa i pesi azzerati per allenare il Task II, poi ripeti pruning e retraining in modo iterativo.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth]{Immagini/Screenshot 2026-12-06 170802.png}
+\end{figure}
+
+\begin{importante}[Differenza rispetto alle PNN]
+Le PNN aggiungono una nuova colonna a ogni task, facendo crescere la rete. PackNet cerca invece di riutilizzare una singola rete, sfruttando i pesi ridondanti e liberando capacità attraverso il pruning.
+\end{importante}
+
+
+\subsection{Approcci basati sulla regolarizzazione}
+Condividono gli stessi parametri tra tutti i task (niente nuove reti, memoria ridotta) e aggiungono 
+un termine alla loss per frenare il cambiamento, bilanciando vecchio e nuovo. Di solito richiedono 
+però di tenere in memoria una copia congelata del vecchio modello come riferimento.
+
+Si dividono in due direzioni:
+\begin{itemize}
+    \item \textbf{Weight regularization:} frena la modifica dei pesi più importanti per i vecchi task
+     (es. EWC).
+    \item \textbf{Function regularization:} frena la modifica degli output (feature o logit) usando 
+    il vecchio modello come Teacher (es. LwF).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-06 184031.png}
+\end{figure}
+
+\subsection{Function regularization}
+Questi metodi regolarizzano le uscite intermedie o finali della funzione di predizione, spesso secondo il paradigma \textbf{teacher--student}:
+\begin{itemize}
+    \item il \textbf{teacher} è il modello appreso in precedenza, mantenuto congelato;
+    \item lo \textbf{student} è il modello corrente, che viene addestrato sul nuovo task.
+\end{itemize}
+
+Lo student viene addestrato in modo da apprendere il nuovo task,
+ma anche da mantenere risposte simili a quelle del teacher sulle informazioni che quest'ultimo aveva già appreso.
+
+\subsubsection{Learning without Forgetting (LwF)}
+LwF permette di imparare un nuovo task mantenendo le prestazioni sui vecchi, avendo a disposizione \textbf{solo i dati del nuovo task}. Sfrutta la \textbf{Knowledge Distillation (KD)} tra:
+\begin{itemize}
+    \item \textbf{Teacher:} il vecchio modello con pesi congelati.
+    \item  \textbf{Student:} la rete corrente che deve apprendere il task nuovo.
+\end{itemize}
+
+\textbf{Procedura in 2 step:}
+\begin{enumerate}
+    \item \textbf{Pseudo-etichette:} si passa l'immagine del nuovo task nel \textit{Teacher}. L'output prodotto (probabilità sulle vecchie classi) 
+    diventa una \textbf{pseudo-label} per ricordare come reagiva il vecchio modello.
+
+    \item \textbf{Addestramento Student:} si allena lo \textit{Student} solo sui nuovi dati usando due target insieme: le \textbf{etichette vere}
+    (per imparare il nuovo task) e le \textbf{pseudo-label} del Teacher (per non dimenticare i vecchi).
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[
+    node distance=1.0cm and 1.2cm,
+    box/.style={draw,rounded corners,thick,align=center,minimum width=3.0cm,minimum height=0.9cm},
+    arr/.style={-{Latex[length=2mm]},thick}
+]
+\node[box,fill=blue!8] (x) {Immagine\\del nuovo task};
+\node[box,fill=orange!12,right=of x] (teacher) {Teacher\\(vecchio modello, congelato)};
+\node[box,fill=green!10,below=of teacher] (pseudo) {Risposta del teacher\\pseudo-label per i vecchi task};
+\node[box,fill=blue!8,below=of x] (true) {Etichetta vera\\del nuovo task};
+\node[box,fill=red!7,right=of pseudo] (student) {Student\\(modello in addestramento)};
+
+\draw[arr] (x) -- (teacher);
+\draw[arr] (teacher) -- (pseudo);
+\draw[arr] (pseudo) -- (student);
+\draw[arr] (true.south) -- ++(0,-0.45) -| (student.south);
+\end{tikzpicture}
+\captionof{figure}{Schema concettuale di LwF}
+\end{center}
+
+Lo student impara quindi le nuove classi e, contemporaneamente, viene incoraggiato 
+a mantenere le risposte che il teacher avrebbe prodotto per i task precedenti.
+
+\textbf{Vantaggi:}
+\begin{itemize}
+    \item \textbf{Memoria limitata:} non serve salvare esempi dei vecchi task.
+    \item \textbf{Sfrutta dati non etichettati:} la distillazione funziona anche su grandi flussi di dati senza label.
+\end{itemize}
+
+\textbf{Svantaggi:}
+\begin{itemize}
+    \item \textbf{Debole su sequenze lunghe:} con molti task la conoscenza tende comunque a degradare.
+    \item \textbf{Sensibile al \textit{domain shift}:} se i nuovi dati sono troppo diversi dai vecchi, le pseudo-label del Teacher perdono senso.
+\end{itemize}
+
+Una possibile soluzione è fornire al modello alcuni esempi dei task precedenti: si passa così agli approcci basati sul \textbf{replay}.
+
+%=====================================================================
+\subsection{Approcci basati sul Rehearsal}
+%=====================================================================
+
+Gli approcci di rehearsal conservano alcuni esempi già osservati in un 
+\textbf{memory buffer} e li riutilizzano durante l'apprendimento dei task successivi.
+ Il modello si aggiorna quindi sia sui dati correnti sia su una selezione di esempi 
+ passati.
+
+\subsection{Experience Replay (ER)}
+E' un metodo semplice ed efficace che si basa su un buffer limitato. 
+Si compone di due operazioni:
+\begin{enumerate}
+    \item \textbf{Memorizzazione}:salva nel buffer alcuni esempi visti con le relative etichette.
+    \item \textbf{Replay}: durante l'apprendimento dei task successivi, il modello 
+    viene ottimizzato sia sui dati correnti sia sugli esempi estratti dal buffer.
+\end{enumerate}
+
+\subsubsection{Loss di Experience Replay}
+Indicando con $\ell$ la Cross-Entropy tra l'output $f_\theta(x)$ e l'etichetta vera
+ $y$, la loss di ER è:
+\[
+\boxed{
+\Loss_{\mathrm{ER}}
+=
+\underbrace{\E_{(x,y)\sim D_t}
+\left[\ell(y,f_\theta(x))\right]}_{\text{loss sul task corrente}}
++
+\underbrace{\E_{(x,y)\sim B}
+\left[\ell(y,f_\theta(x))\right]}_{\text{loss sul memory buffer}}
+}
+\]
+dove:
+\begin{itemize}
+    \item $D_t$ è la distribuzione dei dati del task corrente;
+    \item $B$ è il memory buffer contenente esempi dei task precedenti;
+    \item il primo termine spinge il modello a imparare il task nuovo;
+    \item il secondo termine mantiene attiva la conoscenza relativa agli esempi passati.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.3\textwidth]{Immagini/Screenshot 2026-12-06 222642.png}
+\end{figure}
+
+\subsubsection*{Creazione Buffer}
+Il buffer ha uno spazio di archiviazione estremamente limitato. Le due questioni fondamentali sono:
+
+Con uno spazio di memoria ridottissimo, le sfide sono due: \textbf{cosa salvare} 
+(selezione/compressione) e \textbf{come usarlo} al meglio durante il training.
+
+\textbf{Reservoir Sampling:} e' una strategia \textit{online} per tenere un campione uniforme di
+ dimensione $M$ da uno stream di $N$ elementi, \textbf{senza conoscere $N$ in anticipo}.
+ Garantisce che ogni elemento visto finora abbia esattamente probabilità $P$ di 
+ restare nel buffer.
+\[
+    P(\text{un elemento qualsiasi venga conservato})=\frac{M}{N}.
+\]
+
+\textbf{Come funziona:}
+\begin{enumerate}
+    \item Finché il buffer non è pieno ($< M$), inserisci direttamente il nuovo esempio.
+    \item A buffer pieno, estrai un indice casuale $j \in [0, N]$ (con $N$ elementi visti finora):
+    \begin{itemize}
+        \item se $j < M$, sostituisci l'elemento in posizione $j$ con quello nuovo;
+        \item altrimenti scarta il nuovo esempio.
+    \end{itemize}
+\end{enumerate}
+\textit{Risultato:} i dati recenti non schiacciano quelli vecchi, 
+mantenendo un campione bilanciato dell'intero flusso.
+
+
+\subsubsection*{Limiti di Experience Replay(ER)}
+\begin{itemize}
+    \item \textbf{Overfitting sul buffer:} riottimizzando spesso su pochi esempi, il modello rischia di memorizzarli troppo.
+    \item \textbf{Bias verso i task recenti:} l'arrivo sequenziale di nuove classi sbilancia la rete a favore dei task più nuovi.
+\end{itemize}
+\textit{Soluzione:} combinare il replay con la Knowledge Distillation $\rightarrow$ \textbf{Dark Experience Replay (DER)}.
+
+
+\subsection{Dark Experience Replay (DER)}
+\textbf{Dark Experience Replay (DER)} è un approccio che sfrutta la \emph{Dark Knowledge}, 
+cioè l'informazione contenuta nelle risposte del modello, per conservare le esperienze passate.
+
+Come ER, DER mantiene un sottoinsieme di risposte della rete in un buffer $B$ che comprende esempi, etichette e 
+le risposte (logits) prodotte dal modello.
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.3\textwidth]{Immagini/Screenshot 2026-12-06 225717.png}
+\end{figure}
+
+DER minimizza:
+\[
+\boxed{
+    \Loss_{\mathrm{DER}}
+    =
+    \Loss_{t_c}
+    +
+    \alpha\,
+    \E_{(x,z)\sim B}
+    \left[
+        \left\|z-h_\theta(x)\right\|_2^2
+    \right]
+}
+\]
+Il primo termine, $\Loss_{t_c}$, è la loss del task corrente. Il secondo termine è una penalità MSE che misura la distanza quadratica tra:
+le risposte passate $z$ memorizzate nel buffer e le risposte attuali $h_\theta(x)$ del modello.
+
+
+Il secondo termine è una forma di \textbf{Function Regularization} che vincola il comportamento del 
+modello sugli input memorizzati, non direttamente i pesi.
+
+\subsubsection*{Perché salvare i logits invece delle sole label?}
+I logits contengono \textbf{informazioni secondarie} molto più ricche dell'etichetta secca,
+ codificando somiglianze visive e relazioni tra classi. Con un costo computazionale nullo 
+ (il modello li calcola comunque) e un impatto minimo sulla memoria, si ottengono risultati
+notevolmente migliori.
+
+\textbf{DER++:} variante che aggiunge alla loss di DER anche la Cross-Entropy classica sulle \textbf{etichette vere} $y$ degli esempi nel buffer (unendo così i vantaggi di ER e DER).
+
+
+% Viene inoltre citato un approccio pensato per le Vision Transformers (ViT):
+% \begin{itemize}
+%     \item \textbf{Learning-to-Prompt (L2P)}.
+% \end{itemize}
+
+Questi metodi appartengono al panorama degli approcci che sfruttano esempi o informazioni passate per ridurre la perdita di conoscenza durante l'apprendimento incrementale.
+
+%=====================================================================
+\section{Riepilogo fino alla slide 67}
+%=====================================================================
+
+Il Continual Learning affronta il problema di imparare task in sequenza senza dimenticare quelli precedenti. La difficoltà nasce dal fatto che l'ottimizzazione sul task corrente modifica i parametri condivisi della rete, anche quando questi sono importanti per le prestazioni passate.
+
+Le principali famiglie di metodi viste sono:
+
+\begin{center}
+\begin{tabular}{p{3.0cm}p{4.0cm}p{5.0cm}}
+\toprule
+\textbf{Famiglia} & \textbf{Principio} & \textbf{Esempi e compromessi}\\
+\midrule
+Architectural & Parametri o sotto-reti specifici per task & PNN: stabilità elevata ma crescita della memoria; PackNet: riutilizzo dei pesi tramite pruning.\\
+Regularization & Penalità sui pesi o sulle uscite per preservare la conoscenza & EWC: importanza dei pesi tramite Fisher; LwF: distillazione dal vecchio modello.\\
+Rehearsal & Conservazione e riutilizzo di esempi passati & ER: replay di esempi; DER: replay anche dei logits; DER++ aggiunge le etichette vere.\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Confronto sintetico delle famiglie di approcci trattate.}
+\end{center}
+
+\begin{importante}[Da ricordare]
+\begin{itemize}
+    \item Il \textbf{Catastrophic Forgetting} è la perdita di prestazioni sui task precedenti durante l'apprendimento sequenziale.
+    \item Il CL vuole mantenere buone prestazioni su tutti i task osservati, non soltanto su quello corrente.
+    \item EWC protegge i parametri importanti attraverso una penalità quadratica pesata dalla Fisher Information.
+    \item PNN aggiunge colonne dedicate ai task e connessioni laterali per riutilizzare conoscenza.
+    \item PackNet libera capacità attraverso pruning e retraining, impacchettando più task in una rete.
+    \item LwF usa il vecchio modello come teacher per generare pseudo-label sui dati del task nuovo.
+    \item ER conserva esempi passati e li ripropone durante il training.
+    \item DER conserva anche i logits passati, che contengono informazioni sulle relazioni tra classi.
+\end{itemize}
+\end{importante}

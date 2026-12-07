@@ -15,6 +15,7 @@
 \usepackage{caption}
 \usepackage{hyperref}
 \usepackage{float}
+\usepackage{booktabs}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc,shapes.misc,fit,backgrounds}
 
 \hypersetup{colorlinks=true, linkcolor=NavyBlue, urlcolor=NavyBlue, pdftitle={Appunti di Machine Learning e Reti Neurali}}
@@ -54,6 +55,9 @@
 \providecommand{\E}{\mathbb{E}}
 \providecommand{\DKL}{D_{\mathrm{KL}}}
 \providecommand{\Normal}{\mathcal{N}}
+\providecommand{\by}{\mathbf{y}}
+\providecommand{\btheta}{\boldsymbol{\theta}}
+\DeclareMathOperator{\softmax}{softmax}
 \DeclareMathOperator*{\argmax}{arg\,max}
 \DeclareMathOperator*{\argmin}{arg\,min}
 
@@ -5787,4 +5791,420 @@ MoE routing & selezione degli esperti & Gumbel-Softmax rende addestrabile il rou
 \end{tabular}
 \end{center}
 
+% %=====================================================================
+% % DA INCOLLARE IN DL.tex (dopo la sezione Gumbel-Softmax, prima di \end{document})
+% % Usa i box e le macro già presenti: definizione, osservazione, importante, \argmax, \R
+% % Le figure sono segnaposto: sostituisci i nomi dei file con i tuoi screenshot
+% % (il numero di slide è indicato nel commento sopra ogni figura).
+% %=====================================================================
+
+% \section{Self-Supervised Learning}
+
+% \subsection{Idea}
+
+% \begin{definizione}[Self-Supervised Learning (SSL)]
+% Tipo particolare di \emph{representation learning}: si impara una buona rappresentazione dei dati a partire da dataset \textbf{non etichettati}. 
+% Si costruiscono task supervisionati a partire da dati non supervisionati: le etichette vengono generate automaticamente, senza intervento umano (\emph{supervisione surrogata}).
+% \end{definizione}
+
+% \textbf{Perché serve:}
+% \begin{enumerate}
+%     \item annotare i dati costa, quindi i dataset etichettati di buona qualità sono pochi;
+%     \item una buona rappresentazione si può trasferire a diversi \textit{downstream task}, ad esempio un task con pochi esempi oppure il \textit{zero-shot transfer} su task nuovi.
+% \end{enumerate}
+
+% \subsection{Pretext task e downstream task}
+
+% \begin{itemize}
+%     \item \textbf{Pretext task}: compito ausiliario da cui si ricavano le label in automatico;
+%     \item \textbf{Downstream task}: compito finale (classificazione, detection, segmentazione).
+% \end{itemize}
+
+% Non interessa la performance sul pretext task, ma quanto sono utili le feature apprese per il downstream task.
+
+% \begin{osservazione}[SSL e modelli generativi]
+% Generare ogni dettaglio a livello di pixel è spesso inutile. Esempio delle slide: il disegno di una banconota fatto a memoria e quello fatto con la banconota davanti. 
+% Con i pretext task si imparano solo le feature semantiche di alto livello.
+% \end{osservazione}
+
+% \subsubsection{Tassonomia dei pretext task}
+% \begin{itemize}
+%     \item \textbf{Generative}: VAE, GAN, autoregressivi, flow-based, diffusion;
+%     \item \textbf{Self-prediction}: masked prediction (denoising AE, context AE), channel shuffling (colorization, split-brain);
+%     \item \textbf{Innate relationship}: patch positioning (relative position, jigsaw), image rotation, feature counting, contrastive predictive coding;
+%     \item \textbf{Contrastive}: instance discrimination, augmented views (MoCo, SimCLR, Barlow Twins, BYOL, SimSiam), clustering-based, contrastive \& semi-supervised.
+% \end{itemize}
+
+% %---------------------------------------------------------------------
+% \subsection{Esempio: predire la rotazione}
+% %---------------------------------------------------------------------
+
+% Data un'immagine ruotata di un angolo noto ($0^\circ, 90^\circ, 180^\circ, 270^\circ$), il modello deve predire quale angolo è stato applicato. È una \textbf{classificazione a 4 classi}:
+% \[
+% y \in \{0,1,2,3\}, \qquad X^{(y)} = g(X, y)
+% \]
+
+% \begin{figure}[H]
+% \centering
+% % slide 9
+% \includegraphics[width=0.8\textwidth]{Immagini/ssl_rotazione.png}
+% \caption{Predizione della rotazione (Gidaris et al., 2018)}
+% \end{figure}
+
+% \textbf{Perché funziona?} Il modello riconosce la rotazione corretta di un oggetto solo se ha il \textit{visual commonsense} di come l'oggetto dovrebbe apparire non ruotato. 
+% Per farlo deve riconoscere forme, parti e orientamenti, cioè feature riusabili.
+
+% \subsubsection{Come si valuta un metodo SSL}
+% \begin{enumerate}
+%     \item SSL su molti dati non etichettati $\rightarrow$ feature extractor (es.\ una convnet);
+%     \item si attacca una rete \textit{shallow} all'extractor e la si addestra sul task finale con pochi dati etichettati;
+%     \item si valuta sul task finale (classificazione, detection).
+% \end{enumerate}
+
+% \begin{figure}[H]
+% \centering
+% % slide 11
+% \includegraphics[width=0.8\textwidth]{Immagini/ssl_valutazione.png}
+% \end{figure}
+
+% \textbf{Risultato sulla rotazione (CIFAR-10):} SSL su tutto il training set, si congelano \texttt{conv1} e \texttt{conv2}, si addestrano \texttt{conv3} e i layer lineari con un sottoinsieme di dati etichettati. 
+% Con pochi esempi etichettati (20--400) il modello SSL è nettamente meglio di quello supervisionato; con 5000 esempi le due curve si avvicinano.
+
+% \begin{figure}[H]
+% \centering
+% % slide 14
+% \includegraphics[width=0.5\textwidth]{Immagini/ssl_rotazione_perf.png}
+% \end{figure}
+
+% %=====================================================================
+% \section{SSL con relazioni intra-esempio}
+% %=====================================================================
+
+% Si sfruttano le relazioni tra parti della stessa immagine.
+
+% \subsection{Posizione relativa delle patch}
+% Si estraggono due patch dalla stessa immagine: una di riferimento (centrale) e una seconda. Il modello predice \textbf{in quale delle 8 posizioni adiacenti} si trova la seconda rispetto alla prima: classificazione a 8 classi (es.\ $X = (\text{patch}_1, \text{patch}_2)$, $Y = 3$).
+
+% \textbf{Ipotesi:} per andare bene il modello deve imparare a riconoscere oggetti e parti di oggetti.
+
+% \begin{figure}[H]
+% \centering
+% % slide 22-23
+% \includegraphics[width=0.5\textwidth]{Immagini/ssl_patch_relative.png}
+% \caption{Posizioni relative (Doersch et al.)}
+% \end{figure}
+
+% \subsection{Jigsaw puzzle}
+% Si divide l'immagine in tasselli, si mescolano e il modello deve riordinarli. L'output è un vettore di probabilità su un insieme predefinito di permutazioni.
+
+% \begin{itemize}
+%     \item \textbf{Idea}: il puzzle insegna che un oggetto è fatto di parti e quali sono queste parti;
+%     \item \textbf{Problema}: associare un singolo tassello a una parte precisa dell'oggetto può essere ambiguo;
+%     \item \textbf{Soluzione}: il modello guarda tutti i tasselli insieme. Le posizioni sono mutuamente esclusive, quindi le ambiguità si risolvono più facilmente.
+% \end{itemize}
+
+% \begin{figure}[H]
+% \centering
+% % slide 17-19
+% \includegraphics[width=0.7\textwidth]{Immagini/ssl_jigsaw.png}
+% \caption{Jigsaw (Noroozi e Favaro)}
+% \end{figure}
+
+% \subsection{Colorization}
+% Si predicono i colori (spazio CIE Lab discretizzato in \textit{bin}) a partire da un'immagine in scala di grigi.
+% \begin{itemize}
+%     \item Il modello è addestrato su immagini rese grigie in modo artificiale, quindi si può usare anche su \textbf{vere foto storiche in bianco e nero};
+%     \item serve non solo per imparare feature, ma anche come applicazione.
+% \end{itemize}
+
+% \textbf{Split-brain autoencoder}: generalizza la colorization. Predice un sottoinsieme di canali (luminosità, colore, profondità, \dots) a partire dagli altri.
+
+% \begin{figure}[H]
+% \centering
+% % slide 24
+% \includegraphics[width=0.5\textwidth]{Immagini/ssl_colorization.png}
+% \end{figure}
+
+% %=====================================================================
+% \section{Self-prediction}
+% %=====================================================================
+
+% \begin{definizione}[Self-prediction]
+% Dato un singolo campione, si predice una parte del campione a partire dal resto. La parte da predire si finge mancante (predizione \textit{intra-sample}).
+% \end{definizione}
+
+% La parte da nascondere si può scegliere in molti modi (illustrazione di Yann LeCun): una parte qualsiasi dall'altra, il futuro dal passato, il passato dal presente, la parte alta dalla parte bassa, la zona occlusa da quella visibile.
+
+% Tre famiglie: \textbf{masked generation}, \textbf{autoregressive generation}, \textit{hybrid self-prediction}.
+
+% \subsection{Masked generation}
+% Si maschera una porzione casuale dell'input, \textbf{senza rispettare l'ordine naturale}. Il modello predice la parte mancante a partire dalle informazioni non mascherate.
+% \begin{itemize}
+%     \item \textbf{Linguaggio}: masked language modeling (BERT);
+%     \item \textbf{Immagini}: masked patch, inpainting, Masked AutoEncoder (MAE).
+% \end{itemize}
+
+% \subsubsection{Inpainting}
+% Generare il contenuto di una regione arbitraria dell'immagine, condizionato su ciò che la circonda. Un encoder estrae le feature dall'immagine con il buco, un decoder genera la regione mancante, e la loss $\mathcal{L}$ confronta con la regione originale.
+
+% Per riuscirci il modello deve \textbf{capire il contenuto dell'intera immagine} e produrre un'\textbf{ipotesi plausibile} per la parte mancante. Impara quindi non solo l'aspetto, ma anche la semantica delle strutture visive.
+
+% \begin{figure}[H]
+% \centering
+% % slide 29-30
+% \includegraphics[width=0.7\textwidth]{Immagini/ssl_inpainting.png}
+% \caption{Inpainting (Pathak et al., 2016)}
+% \end{figure}
+
+% \subsubsection{Masked AutoEncoder (MAE)}
+% Si mascherano patch casuali dell'immagine e si ricostruiscono nello spazio dei pixel. L'architettura è \textbf{asimmetrica}:
+% \begin{itemize}
+%     \item l'\textbf{encoder} lavora solo sulle patch visibili (senza mask token);
+%     \item il \textbf{decoder} ricostruisce l'input dalla rappresentazione latente e dai \textit{mask token}.
+% \end{itemize}
+
+% \begin{figure}[H]
+% \centering
+% % slide 31
+% \includegraphics[width=0.8\textwidth]{Immagini/ssl_mae.png}
+% \caption{MAE (He et al., 2021)}
+% \end{figure}
+
+% \subsection{Autoregressive generation}
+% Si predice il comportamento futuro a partire dal passato. Vale per dati con un \textbf{ordine sequenziale intrinseco}:
+% \[
+% p(x_1,\dots,x_T)=\prod_{t=1}^{T}p(x_t\mid x_1,\dots,x_{t-1})
+% \]
+% \begin{itemize}
+%     \item \textbf{Audio}: WaveNet, WaveRNN;
+%     \item \textbf{Linguaggio}: GPT, XLNet;
+%     \item \textbf{Immagini} in raster scan: PixelCNN, PixelRNN, iGPT.
+% \end{itemize}
+
+% \begin{center}
+% \renewcommand{\arraystretch}{1.35}
+% \begin{tabular}{|p{2.8cm}|p{5.6cm}|p{5.6cm}|}
+% \hline
+%  & \textbf{Masked generation} & \textbf{Autoregressive} \\
+% \hline
+% Cosa si predice & una porzione mascherata, scelta a caso & l'elemento successivo \\
+% \hline
+% Contesto & parti visibili prima e dopo & solo gli elementi precedenti \\
+% \hline
+% Esempi & BERT, inpainting, MAE & GPT, WaveNet, PixelCNN \\
+% \hline
+% \end{tabular}
+% \end{center}
+
+% %=====================================================================
+% \section{Dai pretext task al Contrastive Learning}
+% %=====================================================================
+
+% \textbf{Pro dei pretext task:}
+% \begin{itemize}
+%     \item si basano sul \textit{visual common sense} (rotazione, inpainting, riordino, colorization);
+%     \item per risolverli il modello deve imparare feature utili sulle immagini naturali, ad esempio una rappresentazione semantica della categoria di oggetto;
+%     \item non conta la performance sul pretext task, ma l'utilità delle feature sui downstream task.
+% \end{itemize}
+
+% \textbf{Contro:}
+% \begin{enumerate}
+%     \item individuare i singoli pretext task è noioso;
+%     \item le rappresentazioni apprese possono non essere generali;
+%     \item le rappresentazioni possono essere legate allo specifico pretext task.
+% \end{enumerate}
+
+% \textbf{Domanda:} si può trovare un pretext task più generale? 
+
+% \textbf{Idea:} tutte le trasformazioni (completamento, rotazione, jigsaw, colorization) di una stessa immagine rappresentano lo \textit{stesso oggetto}, mentre un'immagine diversa (es.\ un cane) rappresenta un oggetto diverso. $\rightarrow$ si \textbf{attraggono} le rappresentazioni dello stesso oggetto e si \textbf{respingono} quelle di oggetti diversi.
+
+% \begin{figure}[H]
+% \centering
+% % slide 37-41
+% \includegraphics[width=0.6\textwidth]{Immagini/ssl_contrastive_idea.png}
+% \end{figure}
+
+% \subsection{Contrastive Representation Learning}
+% Si impara uno spazio di embedding in cui \textbf{campioni simili stanno vicini e campioni dissimili stanno lontani}.
+
+% \begin{figure}[H]
+% \centering
+% % slide 42
+% \includegraphics[width=0.6\textwidth]{Immagini/ssl_embedding.png}
+% \end{figure}
+
+% Dato un encoder $f(\cdot;\theta_f)$ si vuole
+% \[
+% \operatorname{score}\big(f(x),f(x^+)\big) \gg \operatorname{score}\big(f(x),f(x^-)\big)
+% \]
+% \begin{itemize}
+%     \item $x$: riferimento (\textbf{anchor});
+%     \item $x^+$: campione positivo (simile all'anchor);
+%     \item $x^-$: campione negativo (dissimile).
+% \end{itemize}
+% Lo score deve essere alto per le coppie positive $(x,x^+)$ e basso per quelle negative $(x,x^-)$.
+
+% \textbf{Positive mining} (come si costruiscono i positivi):
+% \begin{itemize}
+%     \item l'input originale e una sua versione distorta;
+%     \item dati che catturano lo stesso target da viste diverse.
+% \end{itemize}
+
+% \textbf{Loss usate}: contrastive loss (Chopra 2005), triplet loss (Schroff 2015, FaceNet), lifted structured loss, multi-class $n$-pair loss, NCE, InfoNCE (van den Oord 2018), soft-nearest neighbors loss. Si vedono le prime tre.
+
+% %---------------------------------------------------------------------
+% \subsection{Contrastive loss}
+% %---------------------------------------------------------------------
+
+% Introdotta da Chopra et al.\ (2005). Funziona con un dataset \textbf{etichettato}: esempi della stessa classe devono avere embedding simili, esempi di classi diverse embedding diversi. Date due coppie $i,j$:
+% \[
+% \mathcal{L}(x_i,x_j;\theta_f)=
+% \begin{cases}
+% \|f(x_i)-f(x_j)\|, & i=j \quad\text{(minimizzo)}\\[2pt]
+% \max\big(0,\ \alpha-\|f(x_i)-f(x_j)\|\big), & i\neq j \quad\text{(massimizzo)}
+% \end{cases}
+% \]
+
+% Il \textbf{margine} $\alpha$ si usa nel termine delle coppie negative:
+% \begin{itemize}
+%     \item se due esempi di classi diverse sono separati almeno di $\alpha$, il contributo alla loss è \textbf{zero};
+%     \item serve a evitare una \textbf{soluzione collassata}.
+% \end{itemize}
+
+% %---------------------------------------------------------------------
+% \subsection{Triplet loss}
+% %---------------------------------------------------------------------
+
+% Usa una terna $(x,x^+,x^-)$ (anchor, positivo, negativo). Minimizza la distanza anchor--positivo e massimizza quella anchor--negativo contemporaneamente. Si vuole
+% \[
+% \|f(x)-f(x^+)\|_2^2+\alpha<\|f(x)-f(x^-)\|_2^2
+% \]
+% cioè il negativo più lontano del positivo di almeno $\alpha$. La loss è
+% \[
+% \mathcal{L}(x,x^+,x^-;\theta_f)=\max\Big(0,\ \|f(x)-f(x^+)\|_2^2-\|f(x)-f(x^-)\|_2^2+\alpha\Big)
+% \]
+
+% \begin{figure}[H]
+% \centering
+% % slide 47-48
+% \includegraphics[width=0.6\textwidth]{Immagini/ssl_triplet.png}
+% \end{figure}
+
+% %---------------------------------------------------------------------
+% \subsection{InfoNCE}
+% %---------------------------------------------------------------------
+
+% Usa una cross-entropy categoriale per \textbf{identificare il campione positivo in un insieme di campioni di rumore}. 
+% Dati un positivo $(x,x^+)$, $N-1$ negativi $(x,x_j^-)$ e una similarità $\operatorname{sim}(\cdot,\cdot)\in[0,1]$:
+% \[
+% \mathcal{L}_{\text{InfoNCE}}=-\log\frac{\exp\big(\operatorname{sim}(f(x),f(x^+))\big)}{\exp\big(\operatorname{sim}(f(x),f(x^+))\big)+\displaystyle\sum_{j=1}^{N-1}\exp\big(\operatorname{sim}(f(x),f(x_j^-))\big)}
+% \]
+% \begin{itemize}
+%     \item numeratore: score della coppia positiva;
+%     \item denominatore: score del positivo più quello degli $N-1$ negativi.
+% \end{itemize}
+
+% \begin{osservazione}[Collegamento con la cross-entropy]
+% È la cross-entropy standard di un classificatore softmax a $N$ classi: dato un insieme di $N$ candidati, il modello deve classificare come positivo quello giusto. Minimizzare la loss significa aumentare la probabilità assegnata al positivo rispetto ai negativi.
+% \end{osservazione}
+
+% %=====================================================================
+% \section{SimCLR}
+% %=====================================================================
+
+% \textbf{SimCLR} (Chen et al., 2020): A Simple Framework for Contrastive Learning of Visual Representations. 
+% Applica l'obiettivo InfoNCE a due viste dello stesso dato.
+
+% \subsection{Architettura}
+% Per ogni esempio $x$ si campionano due trasformazioni dalla stessa famiglia di augmentation, $t\sim\mathcal{T}$ e $t'\sim\mathcal{T}$, e si ottengono due viste correlate (\textbf{coppia positiva}):
+% \[
+% \tilde{x}_i=t(x),\qquad \tilde{x}_j=t'(x)
+% \]
+% \begin{itemize}
+%     \item \textbf{Base encoder} $f(\cdot)$: dà la rappresentazione $h=f(\tilde{x})$;
+%     \item \textbf{Projection head} $g(\cdot)$: dà la proiezione $z=g(h)$. Sulle $z$ si massimizza l'accordo con la InfoNCE.
+% \end{itemize}
+
+% Grazie alla projection head si preserva più informazione nello spazio di rappresentazione $h$. 
+% \textbf{A fine training si usa solo l'encoder $f(\cdot)$ per i downstream task; $g(\cdot)$ si scarta.}
+
+% \begin{figure}[H]
+% \centering
+% % slide 54
+% \includegraphics[width=0.45\textwidth]{Immagini/ssl_simclr.png}
+% \end{figure}
+
+% \subsection{Data augmentation}
+% Le augmentation studiate sono: crop e resize, flip, color distortion (drop e jitter), rotazioni, cutout, rumore gaussiano, Gaussian blur, filtro di Sobel. 
+% \textbf{Nella policy di training si usano solo} random crop (con flip e resize), color distortion e Gaussian blur; gli altri operatori sono testati solo in ablation.
+
+% \begin{figure}[H]
+% \centering
+% % slide 55
+% \includegraphics[width=0.8\textwidth]{Immagini/ssl_augmentation.png}
+% \end{figure}
+
+% \subsection{Negativi e loss}
+% SimCLR \textbf{non campiona i negativi in modo esplicito}. Dato un minibatch di $N$ esempi si ottengono $2N$ viste: dato un positivo $(i,j)$, le altre $2(N-1)$ viste del minibatch sono trattate come negativi.
+
+% Come score si usa la similarità coseno:
+% \[
+% \operatorname{sim}(u,v)=\frac{u^\top v}{\|u\|\|v\|}
+% \]
+% La loss per una coppia positiva $(i,j)$ è la InfoNCE:
+% \[
+% \ell(i,j)=-\log\frac{\exp\big(\operatorname{sim}(z_i,z_j)/\tau\big)}{\displaystyle\sum_{k=1}^{2N}\mathbb{1}_{[k\neq i]}\exp\big(\operatorname{sim}(z_i,z_k)/\tau\big)}
+% \]
+% \begin{itemize}
+%     \item $\mathbb{1}_{[k\neq i]}$ vale 1 se $k\neq i$, 0 altrimenti: l'anchor non si confronta con se stesso;
+%     \item $\tau$ è la \textbf{temperatura}.
+% \end{itemize}
+
+% \subsection{Algoritmo}
+% Dato un minibatch $\{x_k\}_{k=1}^{N}$:
+% \begin{enumerate}
+%     \item per ogni $k$ si estraggono $t,t'\sim\mathcal{T}$ e si calcolano $\tilde{x}_{2k-1}=t(x_k)$ e $\tilde{x}_{2k}=t'(x_k)$;
+%     \item per ogni vista, $h=f(\tilde{x})$ e $z=g(h)$;
+%     \item similarità a coppie: $s_{i,j}=\dfrac{z_i^\top z_j}{\|z_i\|\|z_j\|}$ per ogni $i,j\in\{1,\dots,2N\}$;
+%     \item la loss si calcola \textbf{in entrambe le direzioni}:
+%     \[
+%     \mathcal{L}=\frac{1}{2N}\sum_{k=1}^{N}\Big[\ell(2k-1,2k)+\ell(2k,2k-1)\Big]
+%     \]
+%     \item si aggiornano $f$ e $g$ per minimizzare $\mathcal{L}$;
+%     \item si restituisce $f(\cdot)$ e si scarta $g(\cdot)$.
+% \end{enumerate}
+
+% \subsection{Valutazione}
+% \textbf{Linear evaluation:}
+% \begin{enumerate}
+%     \item si addestra il feature encoder su ImageNet (tutto il training set) con SimCLR;
+%     \item si \textbf{congela} l'encoder e si addestra un classificatore lineare con i dati etichettati;
+%     \item si misura l'accuratezza Top-1.
+% \end{enumerate}
+% Il confronto è sul numero di parametri (25M, 100M, 400M circa): SimCLR è vicino al supervisionato e sale con la dimensione della rete (SimCLR 2x, 4x).
+
+% \begin{figure}[H]
+% \centering
+% % slide 60
+% \includegraphics[width=0.5\textwidth]{Immagini/ssl_linear_eval.png}
+% \end{figure}
+
+% \subsection{Batch size elevata}
+% SimCLR richiede \textbf{batch size molto grandi} per funzionare bene (più viste nel batch $\Rightarrow$ più negativi per ogni anchor). 
+% Nel grafico (ResNet-50, batch da 256 a 8192, fino a 1000 epoche) i batch piccoli danno Top-1 più bassa, soprattutto con poche epoche.
+
+% \textbf{Costo}: un batch grande occupa molta memoria durante la backpropagation, quindi gli esperimenti su ImageNet richiedono training distribuito su TPU.
+
+% \begin{figure}[H]
+% \centering
+% % slide 61
+% \includegraphics[width=0.5\textwidth]{Immagini/ssl_batch.png}
+% \end{figure}
+
+% \begin{importante}[Da ricordare]
+% L'SSL costruisce un task supervisionato dai dati stessi. I pretext task (rotazione, patch, jigsaw, colorization) e la self-prediction (masked e autoregressive) richiedono di progettare il compito a mano, e le feature possono restare legate a quel compito. Il contrastive learning è più generale: si attraggono le viste positive e si respingono quelle negative. 
+% Contrastive loss: coppie con margine $\alpha$. Triplet loss: anchor, positivo e negativo con margine. InfoNCE: classificazione softmax del positivo tra $N$ candidati. SimCLR: due augmentation per immagine, InfoNCE sui $2N$ esempi del minibatch con similarità coseno e temperatura $\tau$, si tiene $f$ e si scarta $g$. Serve un batch molto grande.
+% \end{importante}
+
+\input{Continual_Learning_appunti.tex}
 \end{document}
