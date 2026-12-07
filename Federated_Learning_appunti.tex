@@ -1,0 +1,698 @@
+
+%=====================================================================
+\subsection{SCAFFOLD}
+%=====================================================================
+\textbf{Idea.} Se ogni client sapesse in che direzione andrebbero gli \emph{altri}, potrebbe
+correggere il proprio gradiente locale. SCAFFOLD introduce delle \textbf{control variates}
+(variabili di controllo) che stimano questa differenza:
+\begin{itemize}
+    \item $c_i$: la direzione tipica del client $i$ (ricorda il suo gradiente locale);
+    \item $c$: la direzione media di tutti i client, tenuta dal server.
+\end{itemize}
+
+La differenza $c-c_i$ indica di quanto il client $i$ è sbilanciato rispetto alla media.
+Durante i passi locali si usa un gradiente corretto:
+\[
+\boxed{
+    g_i(w)=\nabla\Loss_i(w)-c_i+c
+}
+\]
+Si toglie la direzione specifica del client ($-c_i$) e si somma quella media ($+c$).
+
+\begin{osservazione}[Esempio numerico]
+Un parametro. Il client calcola $\nabla\Loss_i(w)=3$, ha $c_i=2$ e il server ha $c=0.5$:
+\[
+g_i(w)=3-2+0.5=1.5.
+\]
+Il client sta spingendo molto più della media (2 contro 0.5), e la correzione
+riduce il passo da $3$ a $1.5$.
+\end{osservazione}
+
+\textbf{Procedura}
+\begin{enumerate}
+    \item \textbf{Round 1}: $c_i=0$ e $c=0$, quindi si fa un training locale normale (come FedAvg) senza correzione.
+    \item Alla fine del round 1 il server calcola $c$ come media dei $c_i$ dei client.
+    % NB: le slide scrivono c = somma dei c_i; con l'aggiornamento c <- c + (1/N) sum Delta c_i, c e' la media.
+    \item \textbf{Round $t\ge 2$}: ogni client fa i passi locali con $g_i$ al posto del gradiente normale.
+    \item Poi aggiorna la propria variabile: $c_i^{t}=\nabla\Loss_i(w)$ e calcola
+    $\Delta c_i=c_i^{t}-c_i^{t-1}$.
+    \item Il client invia al server $(w_i,\Delta c_i)$.
+    \item Il server fa la media dei $w_i$ come in FedAvg e aggiorna
+    $c\leftarrow c+\frac{1}{N}\sum_i\Delta c_i$.
+\end{enumerate}
+
+\textbf{Vantaggi}: convergenza più veloce di FedAvg con dati non-IID e con partecipazione parziale.\\
+\textbf{Costo}: ogni client manda e riceve anche le variabili di controllo, quindi il payload per round raddoppia.
+
+\begin{importante}[Da saper dire a voce]
+Con dati non-IID ogni client segue il proprio gradiente e si allontana dall'ottimo
+globale (client drift). SCAFFOLD tiene una control variate $c_i$ per ogni client e una
+$c$ per il server, e corregge il gradiente locale in $\nabla\Loss_i-c_i+c$, così i client
+si muovono nella direzione media. Converge più in fretta di FedAvg, al prezzo di una
+comunicazione doppia.
+\end{importante}
+
+%=====================================================================
+\subsection{Fisher-weighted averaging}
+%=====================================================================
+\textbf{Idea.} FedAvg pesa i client solo per quanti dati hanno ($n_i$). Ma non tutti i
+parametri di un modello sono ugualmente importanti: alcuni cambiano molto la loss se
+spostati, altri quasi per niente. Conviene fidarsi di più del client per cui un parametro
+è \emph{importante}.
+
+L'importanza si misura con la \textbf{Fisher Information Matrix (FIM)}, la stessa usata in EWC:
+\[
+F_\theta=\frac{1}{N}\sum_{n=1}^{N}\nabla_\theta\log p(x^{(n)}\mid\theta)\,\nabla_\theta\log p(x^{(n)}\mid\theta)^T.
+\]
+Approssima la curvatura (la Hessiana) della loss: Fisher alta $\Rightarrow$ parametro importante.
+
+\subsubsection*{Il modello probabilistico}
+Si vede ogni modello locale come una gaussiana centrata sui suoi pesi, con precisione data dalla Fisher:
+\[
+p(\theta\mid\theta_i,F_i)=\mathcal{N}\big(\theta;\ \theta_i,\ F_i^{-1}\big).
+\]
+Dove $F_i$ è alta la gaussiana è stretta: il client è sicuro del valore.
+
+Il modello globale è quello più probabile secondo \emph{tutte} le gaussiane insieme, con pesi $\lambda_i$ ($\sum_i\lambda_i=1$, di solito $\lambda_i=n_i/n$):
+\[
+\theta^{*}=\argmax_\theta\ \prod_{i}\lambda_i\; p(\theta\mid\theta_i,F_i).
+\]
+
+\subsubsection*{Derivazione in 5 passi}
+\begin{enumerate}
+    \item \textbf{Logaritmo}: il prodotto diventa somma (e l'argmax non cambia):
+    $\ \sum_i \lambda_i\log p(\theta\mid\theta_i,F_i)$.
+    \item \textbf{Si buttano le costanti} che non dipendono da $\theta$. Resta
+    $-\tfrac12\sum_i\lambda_i(\theta-\theta_i)^TF_i(\theta-\theta_i)$.
+    \item \textbf{Si espande il quadrato}:
+    $-\tfrac12\Big[\theta^T\big(\textstyle\sum_i\lambda_iF_i\big)\theta-2\theta^T\sum_i\lambda_iF_i\theta_i+\text{costante}\Big]$.
+    \item \textbf{Gradiente}:
+    $-\big(\sum_i\lambda_iF_i\big)\theta+\sum_i\lambda_iF_i\theta_i$.
+    \item \textbf{Gradiente $=0$}, e si risolve in $\theta$:
+\end{enumerate}
+\[
+\boxed{
+    \theta^{*}=\Big(\sum_i\lambda_iF_i\Big)^{-1}\Big(\sum_i\lambda_iF_i\theta_i\Big)
+}
+\]
+È una media pesata in cui il peso è la matrice $\lambda_iF_i$ (non più solo un numero).
+
+\textbf{Versione diagonale} (quella che si usa davvero, perché la matrice completa è enorme). Per
+ogni parametro $j$ si fa una media pesata con la sua Fisher:
+\[
+\theta^{*}_j=\frac{\sum_i\lambda_i\,F_i^{(j)}\,\theta_i^{(j)}}{\sum_i\lambda_i\,F_i^{(j)}}.
+\]
+
+\begin{osservazione}[Esempio numerico]
+Due client, $\lambda_1=\lambda_2=\tfrac12$, un solo parametro:
+\begin{center}
+\begin{tabular}{c|c|c}
+client & $\theta_i$ & $F_i$\\
+\hline
+1 & 1 & 9\\
+2 & 3 & 1
+\end{tabular}
+\end{center}
+\[
+\theta^*=\frac{\tfrac12\cdot 9\cdot 1+\tfrac12\cdot 1\cdot 3}{\tfrac12\cdot 9+\tfrac12\cdot 1}
+=\frac{12/2}{10/2}=1.2,
+\qquad
+\text{FedAvg: }\ \frac{1+3}{2}=2.
+\]
+Il client 1 è molto più sicuro di questo parametro ($F_1=9$ contro $F_2=1$), quindi il risultato è vicino al suo valore.
+\end{osservazione}
+
+\begin{osservazione}[Caso particolare]
+Se $F_i=I$ (tutti i parametri ugualmente importanti) e $\lambda_i=n_i/n$, la formula diventa
+$\theta^*=\sum_i\frac{n_i}{n}\theta_i$, cioè \textbf{FedAvg}. Fisher-averaging è quindi una
+generalizzazione di FedAvg.
+\end{osservazione}
+
+\textbf{Vantaggi}
+\begin{itemize}
+    \item funziona meglio di FedAvg con dati eterogenei;
+    \item va bene con modelli pre-addestrati;
+    \item permette il \textbf{one-shot FL}: basta un solo round di comunicazione.
+\end{itemize}
+\textbf{Svantaggi}
+\begin{itemize}
+    \item ogni client deve calcolare la Fisher (calcolo extra);
+    \item il payload raddoppia: si inviano $\theta_i$ e la diagonale di $F_i$;
+    \item possibili problemi numerici (la Fisher può essere molto piccola o molto grande);
+    \item la Fisher è una approssimazione \emph{locale}: se i $\theta_i$ sono molto distanti tra loro, non significa più niente.
+\end{itemize}
+
+%=====================================================================
+\subsection{FedProto: condividere prototipi}
+%=====================================================================
+\textbf{Idea.} Invece di mandare i pesi (milioni di numeri), i client mandano solo un
+\textbf{prototipo per classe}: un vettore che riassume come il modello rappresenta quella classe.
+
+\begin{definizione}[Prototipo]
+Il prototipo della classe $c$ per il client $i$ è la \textbf{media delle feature} degli
+esempi di quella classe:
+\[
+p_{i,c}=\E_{(x,y)\sim D_i}\big[f_i(x)\ :\ y=c\big].
+\]
+\end{definizione}
+
+\textbf{Procedura}
+\begin{enumerate}
+    \item Ogni client calcola i prototipi $p_{i,c}$ delle classi che possiede e li invia al server.
+    \item Il server li media in \textbf{prototipi globali} $\bar p_c$.
+    \item I client riscaricano $\bar p_c$ e addestrano con una loss che somma la loss normale
+    e un termine che avvicina le feature locali ai prototipi globali:
+\end{enumerate}
+\[
+\boxed{
+    \Loss_i^{\text{FedProto}}=\Loss_i^{\text{local}}+\lambda\,\big\|p_{i,c}-\bar p_c\big\|_2^2
+}
+\]
+\textbf{Inferenza}: classificatore a \textit{nearest-mean}. Si calcola $f(x)$ e si sceglie la classe
+col prototipo globale più vicino:
+\[
+\hat y=\argmin_c\ \big\|f(x)-\bar p_c\big\|_2.
+\]
+
+\begin{osservazione}[Esempio numerico]
+Classe $c$ con feature a 2 dimensioni. Il client 1 ha $p_{1,c}=(1,0)$, il client 2 ha
+$p_{2,c}=(3,2)$. Il server calcola $\bar p_c=(2,1)$. Un nuovo esempio con $f(x)=(1.8,1.2)$ è
+a distanza $\sqrt{0.04+0.04}\approx0.28$ da $\bar p_c$: se gli altri prototipi sono più
+lontani, viene classificato come $c$.
+\end{osservazione}
+
+\textbf{Perché è interessante}
+\begin{itemize}
+    \item comunicazione \textbf{molto più leggera}: un vettore per classe invece di tutti i pesi;
+    \item i client possono avere \textbf{architetture diverse} (model-heterogeneous FL), basta
+    che le feature abbiano la stessa dimensione;
+    \item è adatto sia al FL standard sia al \textbf{FL personalizzato}.
+\end{itemize}
+
+%=====================================================================
+\subsection{Conclusioni e confronto}
+%=====================================================================
+\begin{center}
+\begin{tabular}{p{2.4cm}p{3.6cm}p{3.4cm}p{3.2cm}}
+\toprule
+\textbf{Metodo} & \textbf{Cosa cambia} & \textbf{Cosa si invia} & \textbf{Compromesso}\\
+\midrule
+FedAvg & media pesata per $n_i$ & $w_i$ & semplice, soffre il client drift\\
+SCAFFOLD & gradiente locale corretto con $c-c_i$ & $w_i$ e $\Delta c_i$ & converge prima, payload $\times2$\\
+Fisher-avg & media pesata per importanza & $\theta_i$ e diag$(F_i)$ & ottimo con dati eterogenei, calcolo extra\\
+FedProto & si scambiano prototipi di classe & $p_{i,c}$ & comunicazione minima, serve un buon feature extractor\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Confronto dei metodi di FL trattati.}
+\end{center}
+
+\textbf{Direzioni aperte} (dalle conclusioni delle slide):
+\begin{itemize}
+    \item \textbf{Personalizzazione}: un modello adattato a ogni client invece di uno globale;
+    \item \textbf{Privacy}: differential privacy e secure aggregation, perché gli aggiornamenti possono far trapelare informazioni;
+    \item \textbf{Scalabilità}: gestire moltissimi client con poca banda.
+\end{itemize}
+
+\begin{importante}[Da ricordare]
+\begin{itemize}
+    \item Il FL addestra un modello comune senza spostare i dati: si scambiano solo aggiornamenti del modello.
+    \item La sfida principale sono i dati non-IID, che causano il \textbf{client drift}.
+    \item \textbf{FedAvg}: media pesata dei modelli locali con pesi $n_i/\sum n_j$; funziona bene con dati i.i.d.
+    \item \textbf{SCAFFOLD} corregge il gradiente locale con le control variates: $\nabla\Loss_i-c_i+c$.
+    \item \textbf{Fisher-averaging} pesa ogni parametro per la sua importanza (Fisher); con $F_i=I$ torna FedAvg.
+    \item \textbf{FedProto} scambia i prototipi di classe invece dei pesi: poca comunicazione e architetture diverse.
+    \item Aperti: personalizzazione, privacy (DP, secure aggregation), scalabilità.
+\end{itemize}
+\end{importante}
+
+\subsection{Domande da orale}
+\begin{enumerate}
+    \item Cos'è il Federated Learning e in cosa differisce dal training centralizzato?
+    \item Differenza tra cross-device e cross-silo.
+    \item Quali sono le quattro sfide principali del FL?
+    \item Scrivi la regola di aggregazione di FedAvg. Quando funziona e quando no?
+    \item Cos'è il client drift e perché con dati non-IID la media dei modelli può essere peggiore dei singoli?
+    \item Come SCAFFOLD corregge il drift? Che ruolo hanno $c$ e $c_i$ e cosa si paga in comunicazione?
+    \item Perché la Fisher è una misura di importanza? Come si ottiene la formula del Fisher-averaging e in che caso diventa FedAvg?
+    \item Come funziona FedProto e perché permette architetture diverse tra i client?
+\end{enumerate}
+
+
+
+
+\textbf{SECONDA VERSIONE}
+%=====================================================================
+\section{Federated Learning}
+%=====================================================================
+
+\subsection{Perché serve il Federated Learning}
+Il training classico è \textbf{centralizzato}: tutti i dati vengono raccolti in un
+unico posto (un server o un cluster) e il modello si addestra lì. Spesso però i dati
+non si possono spostare: sono su telefoni, ospedali, banche, e contengono informazioni
+private (foto, cartelle cliniche, transazioni).
+
+\begin{definizione}[Federated Learning]
+Il \textbf{Federated Learning (FL)} è un paradigma in cui più \textbf{client}
+addestrano un modello comune sotto il coordinamento di un \textbf{server}, senza mai
+condividere i dati grezzi. Ogni client tiene i dati in locale e invia al server solo
+gli \textbf{aggiornamenti del modello} (pesi o gradienti).
+\end{definizione}
+
+\textbf{Come funziona un round di comunicazione}
+\begin{enumerate}
+    \item Il server invia il modello globale $\theta$ ai client (o a un loro sottoinsieme).
+    \item Ogni client addestra il modello \textbf{in locale} sui propri dati, ottenendo $\theta_i$.
+    \item I client rimandano al server solo $\theta_i$ (mai i dati).
+    \item Il server \textbf{aggrega} i $\theta_i$ in un nuovo modello globale e il ciclo ricomincia.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-07 165126.png}
+\end{figure}
+
+\subsection{Formalizzazione}
+Ci sono $N$ client e il client $i$ ha il proprio dataset, estratto dalla distribuzione $D_i$.
+
+\textbf{Lato client}: ogni client minimizza la loss sui suoi dati,
+\[
+    \min_{\theta_i}\ \E_{(x,y)\sim D_i}\big[\Loss(f_{\theta_i}(x),y)\big].
+\]
+
+\textbf{Lato server}: l'obiettivo vero è un unico modello $\theta$ che vada bene
+\emph{in media} su tutti i client,
+\[
+\boxed{
+    \min_{\theta}\ \frac{1}{N}\sum_{i=1}^{N}\E_{(x,y)\sim D_i}\big[\Loss(f_{\theta}(x),y)\big].
+}
+\]
+
+QUINDI: il server non vede mai nessun $D_i$, ma deve risolvere un problema che dipende da tutti.
+Può solo combinare i modelli locali.
+
+\textbf{I due scenari tipici di FL:}
+\begin{center}
+\begin{tabular}{p{2.6cm}p{5.3cm}p{5.3cm}}
+\toprule
+ & \textbf{Cross-device} & \textbf{Cross-silo}\\
+\midrule
+Client & moltissimi dispositivi (telefoni, sensori) & poche organizzazioni (ospedali, banche)\\
+Numero & da migliaia a milioni & da 2 a un centinaio\\
+Affidabilità & bassa: i client entrano ed escono & alta: i client sono sempre disponibili\\
+Risorse & limitate (batteria, rete) & elevate (server dedicati)\\
+Partecipazione & solo una piccola frazione per round & di solito tutti i client\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Le sfide del FL}
+\begin{itemize}
+    \item \textbf{Dati non-IID} (eterogenei): ogni client ha una distribuzione diversa. Un
+    utente ha foto di gatti, un altro di cani. È la sfida principale e porta al
+    \emph{client drift}.
+    \item \textbf{Partecipazione parziale}: a ogni round risponde solo una parte dei client,
+    quindi il server vede una vista parziale e rumorosa del problema.
+    \item \textbf{Costo di comunicazione}: mandare modelli grandi avanti e indietro è lento
+    e costoso, spesso più del calcolo stesso.
+    \item \textbf{Privacy}: i dati restano in locale, ma gli aggiornamenti possono comunque
+    far trapelare informazioni sui dati (leakage).
+\end{itemize}
+
+\subsection{Famiglie di approcci: VEDI SE LASCIARLO QEUSTO}
+\begin{center}
+\begin{tabular}{p{3.2cm}p{4.2cm}p{5.4cm}}
+\toprule
+\textbf{Famiglia} & \textbf{Dove interviene} & \textbf{Esempi}\\
+\midrule
+Baseline & aggregazione = media pesata dei modelli & FedAvg\\
+Client-side & il training locale, per limitare la deriva & FedProx, SCAFFOLD\\
+Server-side & il modo di aggregare & Server Momentum, GradMA, Fisher-Averaging\\
+Knowledge sharing & si condivide conoscenza invece dei pesi & FedProto\\
+Personalizzazione & un modello adattato a ogni client & (accennata nelle conclusioni)\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Le categorie di metodi di FL viste nelle slide.}
+\end{center}
+
+%=====================================================================
+\subsection{Federated Averaging (FedAvg)}
+%=====================================================================
+\textbf{Federated Averaging} è l'algoritmo di base. Ad ogni round $t$:
+\begin{enumerate}
+    \item il server sceglie un sottoinsieme di client $C_t$ e gli manda $w^t$;
+    \item ogni client $i\in C_t$ fa alcune epoche di SGD sui propri dati e ottiene $w_i^t$;
+    \item il server calcola la \textbf{media pesata} dei modelli ricevuti:
+\end{enumerate}
+\[
+\boxed{
+    w^{t}\;\leftarrow\;\sum_{i\in C_t}\frac{n_i}{\sum_{j\in C_t}n_j}\;w_i^{t}
+}
+\]
+dove $n_i$ è il numero di esempi del client $i$. Un client con più dati pesa di più.
+
+\begin{osservazione}[Esempio numerico]
+Tre client con un solo parametro e questi valori dopo il training locale:
+\begin{center}
+\begin{tabular}{c|c|c}
+client & $n_i$ & $w_i$\\
+\hline
+1 & 100 & 2\\
+2 & 300 & 4\\
+3 & 600 & 1
+\end{tabular}
+\end{center}
+\[
+w=\frac{100\cdot 2+300\cdot 4+600\cdot 1}{100+300+600}=\frac{2000}{1000}=2.
+\]
+La media semplice darebbe $7/3\approx 2.33$: il client 3 ha più dati e tira il risultato verso il suo valore.
+\end{osservazione}
+
+\textbf{Quando funziona.} Con dati \textbf{i.i.d.} i modelli locali si muovono tutti
+nella stessa direzione e la loro media è un buon modello globale.
+
+\textbf{Quando fallisce.} Con dati \textbf{non-i.i.d.} ogni client viene spinto verso un minimo
+diverso, e la media di modelli che vanno in direzioni diverse può essere un modello
+peggiore di tutti: è il client drift.
+
+%=====================================================================
+\subsection{Client drift}
+%=====================================================================
+\begin{definizione}[Client drift]
+Con dati non-IID, durante il training locale ogni client si allontana dall'ottimo globale
+e si avvicina all'ottimo della \emph{propria} loss. Più passi locali si fanno, più la
+deriva cresce. Mediare i $w_i$ non riporta all'ottimo globale.
+\end{definizione}
+
+\begin{center}
+\begin{tikzpicture}[
+    arr/.style={-{Latex[length=2.2mm]},very thick},
+    pt/.style={circle,fill,inner sep=2pt}
+]
+\coordinate (w)  at (0,0);
+\coordinate (o1) at (-3.6,2.6);
+\coordinate (o2) at (3.8,1.6);
+\coordinate (og) at (1.8,4.2);
+\coordinate (avg) at ($(o1)!0.5!(o2)$);
+
+% segmento tra i due ottimi locali, su cui cade la media
+\draw[gray,dashed] (o1) -- (o2);
+
+% direzione dei client (frecce verso il proprio ottimo)
+\draw[arr,blue!70!black]  (w) -- ($(w)!0.8!(o1)$) node[pos=0.55,below left=-1pt] {client 1};
+\draw[arr,green!50!black] (w) -- ($(w)!0.8!(o2)$) node[pos=0.55,below right=-1pt] {client 2};
+% direzione ideale
+\draw[arr,red!70!black,densely dotted] (w) -- ($(w)!0.88!(og)$) node[pos=0.78,right=2pt] {direzione ideale};
+
+\node[pt] at (w) {};
+\node[below=2pt] at (w) {$w^t$ (modello globale)};
+\node[pt,blue!70!black]  at (o1) {};  \node[above=3pt,blue!70!black]  at (o1) {ottimo locale 1};
+\node[pt,green!50!black] at (o2) {};  \node[above=3pt,green!50!black] at (o2) {ottimo locale 2};
+\node[pt,red!70!black]   at (og) {};  \node[above=3pt,red!70!black]   at (og) {ottimo globale};
+\node[pt,orange!85!black] at (avg) {};
+\node[below left=2pt,orange!85!black,align=center] at (avg) {media dei $w_i$\\(FedAvg)};
+\end{tikzpicture}
+\captionof{figure}{Ogni client va verso il proprio ottimo locale. La media dei modelli cade sul segmento tra i due ottimi locali, lontana dall'ottimo globale.}
+\end{center}
+
+\begin{importante}[Idea]
+Il problema nasce dal fatto che ogni client segue il proprio gradiente $\nabla\Loss_i$, che
+è diverso dal gradiente della loss globale. Per correggere il client drift si può
+(1) cambiare il training locale (FedProx, SCAFFOLD) oppure (2) cambiare l'aggregazione
+(Fisher-averaging).
+\end{importante}
+
+
+\subsubsection{Come si migliora FedAvg}
+FedAvg è il punto di partenza, ma con dati non-IID funziona male. Da qui sono nati molti
+approcci che lo migliorano. Si possono mettere in ordine guardando \emph{dove} intervengono su un round di FedAvg:
+\begin{itemize}
+    \item \textbf{sull'aggregazione}, cioè su come il server combina i modelli (approccio server-side);
+    \item \textbf{sul training locale}, cioè su cosa fa il client prima di inviare il modello (approccio client-side);
+    \item \textbf{su cosa si scambia}, cioè conoscenza più compatta dei pesi (approccio basato su prototipi).
+\end{itemize}
+
+I diversi approcci che esistono sono:
+\begin{itemize}
+    \item \textbf{Approccio Server-side:} Poiché la media semplice tratta tutti i parametri e tutti i client allo stesso modo, il server aggrega gli aggiornamenti in modo più intelligente, ad esempio pesandoli in base alla loro importanza (come nel Fisher-averaging).
+    \item \textbf{Approccio Client-side:} Poiché ogni client tende ad allontanarsi troppo dal modello globale durante l'addestramento locale, si interviene per frenare o correggere l'ottimizzazione locale stessa (come avviene in SCAFFOLD).
+    \item \textbf{Approccio Prototype-based:} Poiché inviare tutti i pesi del modello è costoso e vincola i client a usare la stessa architettura, si preferisce scambiare rappresentazioni compatte della conoscenza (i prototipi di classe) al posto dei pesi (come in FedProto).
+\end{itemize}
+
+%=====================================================================
+\subsection{Approccio server-side}
+%=====================================================================
+Il training locale resta quello di FedAvg. Cambia solo come il server combina i modelli ricevuti,
+al posto della media pesata semplice.
+
+\subsubsection{Fisher-weighted averaging}
+\textbf{Idea.} FedAvg pesa i client solo per quanti dati hanno ($n_i$). Ma non tutti i
+parametri di un modello sono ugualmente importanti: alcuni cambiano molto la loss se
+spostati, altri quasi per niente. Conviene fidarsi di più del client per cui un parametro
+è \emph{importante}.
+
+L'importanza si misura con la \textbf{Fisher Information Matrix (FIM)}, la stessa usata in EWC:
+\[
+F_\theta=\frac{1}{N}\sum_{n=1}^{N}\nabla_\theta\log p(x^{(n)}\mid\theta)\,\nabla_\theta\log p(x^{(n)}\mid\theta)^T.
+\]
+Approssima la curvatura (la Hessiana) della loss: Fisher alta $\Rightarrow$ parametro importante.
+
+\par\smallskip\noindent\textbf{Il modello probabilistico}\par\nobreak
+Si vede ogni modello locale come una gaussiana centrata sui suoi pesi, con precisione data dalla Fisher:
+\[
+p(\theta\mid\theta_i,F_i)=\mathcal{N}\big(\theta;\ \theta_i,\ F_i^{-1}\big).
+\]
+Dove $F_i$ è alta la gaussiana è stretta: il client è sicuro del valore.
+
+Il modello globale è quello più probabile secondo \emph{tutte} le gaussiane insieme, con pesi $\lambda_i$ ($\sum_i\lambda_i=1$, di solito $\lambda_i=n_i/n$):
+\[
+\theta^{*}=\argmax_\theta\ \prod_{i}\lambda_i\; p(\theta\mid\theta_i,F_i).
+\]
+
+\par\smallskip\noindent\textbf{Derivazione in 5 passi}\par\nobreak
+\begin{enumerate}
+    \item \textbf{Logaritmo}: il prodotto diventa somma (e l'argmax non cambia):
+    $\ \sum_i \lambda_i\log p(\theta\mid\theta_i,F_i)$.
+    \item \textbf{Si buttano le costanti} che non dipendono da $\theta$. Resta
+    $-\tfrac12\sum_i\lambda_i(\theta-\theta_i)^TF_i(\theta-\theta_i)$.
+    \item \textbf{Si espande il quadrato}:
+    $-\tfrac12\Big[\theta^T\big(\textstyle\sum_i\lambda_iF_i\big)\theta-2\theta^T\sum_i\lambda_iF_i\theta_i+\text{costante}\Big]$.
+    \item \textbf{Gradiente}:
+    $-\big(\sum_i\lambda_iF_i\big)\theta+\sum_i\lambda_iF_i\theta_i$.
+    \item \textbf{Gradiente $=0$}, e si risolve in $\theta$:
+\end{enumerate}
+\[
+\boxed{
+    \theta^{*}=\Big(\sum_i\lambda_iF_i\Big)^{-1}\Big(\sum_i\lambda_iF_i\theta_i\Big)
+}
+\]
+È una media pesata in cui il peso è la matrice $\lambda_iF_i$ (non più solo un numero).
+
+\textbf{Versione diagonale} (quella che si usa davvero, perché la matrice completa è enorme). Per
+ogni parametro $j$ si fa una media pesata con la sua Fisher:
+\[
+\theta^{*}_j=\frac{\sum_i\lambda_i\,F_i^{(j)}\,\theta_i^{(j)}}{\sum_i\lambda_i\,F_i^{(j)}}.
+\]
+
+\begin{osservazione}[Esempio numerico]
+Due client, $\lambda_1=\lambda_2=\tfrac12$, un solo parametro:
+\begin{center}
+\begin{tabular}{c|c|c}
+client & $\theta_i$ & $F_i$\\
+\hline
+1 & 1 & 9\\
+2 & 3 & 1
+\end{tabular}
+\end{center}
+\[
+\theta^*=\frac{\tfrac12\cdot 9\cdot 1+\tfrac12\cdot 1\cdot 3}{\tfrac12\cdot 9+\tfrac12\cdot 1}
+=\frac{12/2}{10/2}=1.2,
+\qquad
+\text{FedAvg: }\ \frac{1+3}{2}=2.
+\]
+Il client 1 è molto più sicuro di questo parametro ($F_1=9$ contro $F_2=1$), quindi il risultato è vicino al suo valore.
+\end{osservazione}
+
+\begin{osservazione}[Caso particolare]
+Se $F_i=I$ (tutti i parametri ugualmente importanti) e $\lambda_i=n_i/n$, la formula diventa
+$\theta^*=\sum_i\frac{n_i}{n}\theta_i$, cioè \textbf{FedAvg}. Fisher-averaging è quindi una
+generalizzazione di FedAvg.
+\end{osservazione}
+
+\textbf{Vantaggi}
+\begin{itemize}
+    \item funziona meglio di FedAvg con dati eterogenei;
+    \item va bene con modelli pre-addestrati;
+    \item permette il \textbf{one-shot FL}: basta un solo round di comunicazione.
+\end{itemize}
+\textbf{Svantaggi}
+\begin{itemize}
+    \item ogni client deve calcolare la Fisher (calcolo extra);
+    \item il payload raddoppia: si inviano $\theta_i$ e la diagonale di $F_i$;
+    \item possibili problemi numerici (la Fisher può essere molto piccola o molto grande);
+    \item la Fisher è una approssimazione \emph{locale}: se i $\theta_i$ sono molto distanti tra loro, non significa più niente.
+\end{itemize}
+
+
+%=====================================================================
+\subsection{Approccio client-side}
+%=====================================================================
+Qui si interviene sul training locale, per ridurre il client drift prima ancora di aggregare.
+
+\subsubsection{FedProx}
+FedProx aggiunge alla loss locale un termine \emph{prossimale} che penalizza la distanza dal modello ricevuto dal server $w^t$:
+\[
+    \min_{w}\ \Loss_i(w)+\frac{\mu}{2}\,\big\|w-w^{t}\big\|^2 .
+\]
+Il client impara dai propri dati ma resta vicino al modello globale. $\mu$ regola quanto è
+forte il freno: $\mu=0$ dà FedAvg, $\mu$ grande tiene il client quasi fermo.
+
+FedProx \emph{frena} la deriva. SCAFFOLD, nella prossima parte, la \emph{corregge} modificando il gradiente.
+
+\subsubsection{SCAFFOLD}
+\textbf{Idea.} Se ogni client sapesse in che direzione andrebbero gli \emph{altri}, potrebbe
+correggere il proprio gradiente locale. SCAFFOLD introduce delle \textbf{control variates}
+(variabili di controllo) che stimano questa differenza:
+\begin{itemize}
+    \item $c_i$: la direzione tipica del client $i$ (ricorda il suo gradiente locale);
+    \item $c$: la direzione media di tutti i client, tenuta dal server.
+\end{itemize}
+
+La differenza $c-c_i$ indica di quanto il client $i$ è sbilanciato rispetto alla media.
+Durante i passi locali si usa un gradiente corretto:
+\[
+\boxed{
+    g_i(w)=\nabla\Loss_i(w)-c_i+c
+}
+\]
+Si toglie la direzione specifica del client ($-c_i$) e si somma quella media ($+c$).
+
+\begin{osservazione}[Esempio numerico]
+Un parametro. Il client calcola $\nabla\Loss_i(w)=3$, ha $c_i=2$ e il server ha $c=0.5$:
+\[
+g_i(w)=3-2+0.5=1.5.
+\]
+Il client sta spingendo molto più della media (2 contro 0.5), e la correzione
+riduce il passo da $3$ a $1.5$.
+\end{osservazione}
+
+\textbf{Procedura}
+\begin{enumerate}
+    \item \textbf{Round 1}: $c_i=0$ e $c=0$, quindi si fa un training locale normale (come FedAvg) senza correzione.
+    \item Alla fine del round 1 il server calcola $c$ come media dei $c_i$ dei client.
+    % NB: le slide scrivono c = somma dei c_i; con l'aggiornamento c <- c + (1/N) sum Delta c_i, c e' la media.
+    \item \textbf{Round $t\ge 2$}: ogni client fa i passi locali con $g_i$ al posto del gradiente normale.
+    \item Poi aggiorna la propria variabile: $c_i^{t}=\nabla\Loss_i(w)$ e calcola
+    $\Delta c_i=c_i^{t}-c_i^{t-1}$.
+    \item Il client invia al server $(w_i,\Delta c_i)$.
+    \item Il server fa la media dei $w_i$ come in FedAvg e aggiorna
+    $c\leftarrow c+\frac{1}{N}\sum_i\Delta c_i$.
+\end{enumerate}
+
+\textbf{Vantaggi}: convergenza più veloce di FedAvg con dati non-IID e con partecipazione parziale.\\
+\textbf{Costo}: ogni client manda e riceve anche le variabili di controllo, quindi il payload per round raddoppia.
+
+\begin{importante}[Da saper dire a voce]
+Con dati non-IID ogni client segue il proprio gradiente e si allontana dall'ottimo
+globale (client drift). SCAFFOLD tiene una control variate $c_i$ per ogni client e una
+$c$ per il server, e corregge il gradiente locale in $\nabla\Loss_i-c_i+c$, così i client
+si muovono nella direzione media. Converge più in fretta di FedAvg, al prezzo di una
+comunicazione doppia.
+\end{importante}
+
+
+%=====================================================================
+\subsection{Approccio basato su prototipi: FedProto}
+%=====================================================================
+\textbf{Idea.} Invece di mandare i pesi (milioni di numeri), i client mandano solo un
+\textbf{prototipo per classe}: un vettore che riassume come il modello rappresenta quella classe.
+
+\begin{definizione}[Prototipo]
+Il prototipo della classe $c$ per il client $i$ è la \textbf{media delle feature} degli
+esempi di quella classe:
+\[
+p_{i,c}=\E_{(x,y)\sim D_i}\big[f_i(x)\ :\ y=c\big].
+\]
+\end{definizione}
+
+\textbf{Procedura}
+\begin{enumerate}
+    \item Ogni client calcola i prototipi $p_{i,c}$ delle classi che possiede e li invia al server.
+    \item Il server li media in \textbf{prototipi globali} $\bar p_c$.
+    \item I client riscaricano $\bar p_c$ e addestrano con una loss che somma la loss normale
+    e un termine che avvicina le feature locali ai prototipi globali:
+\end{enumerate}
+\[
+\boxed{
+    \Loss_i^{\text{FedProto}}=\Loss_i^{\text{local}}+\lambda\,\big\|p_{i,c}-\bar p_c\big\|_2^2
+}
+\]
+\textbf{Inferenza}: classificatore a \textit{nearest-mean}. Si calcola $f(x)$ e si sceglie la classe
+col prototipo globale più vicino:
+\[
+\hat y=\argmin_c\ \big\|f(x)-\bar p_c\big\|_2.
+\]
+
+\begin{osservazione}[Esempio numerico]
+Classe $c$ con feature a 2 dimensioni. Il client 1 ha $p_{1,c}=(1,0)$, il client 2 ha
+$p_{2,c}=(3,2)$. Il server calcola $\bar p_c=(2,1)$. Un nuovo esempio con $f(x)=(1.8,1.2)$ è
+a distanza $\sqrt{0.04+0.04}\approx0.28$ da $\bar p_c$: se gli altri prototipi sono più
+lontani, viene classificato come $c$.
+\end{osservazione}
+
+\textbf{Perché è interessante}
+\begin{itemize}
+    \item comunicazione \textbf{molto più leggera}: un vettore per classe invece di tutti i pesi;
+    \item i client possono avere \textbf{architetture diverse} (model-heterogeneous FL), basta
+    che le feature abbiano la stessa dimensione;
+    \item è adatto sia al FL standard sia al \textbf{FL personalizzato}.
+\end{itemize}
+
+
+%=====================================================================
+\subsection{Riepilogo e conclusioni}
+%=====================================================================
+\begin{center}
+\begin{tabular}{p{2.4cm}p{3.6cm}p{3.4cm}p{3.2cm}}
+\toprule
+\textbf{Metodo} & \textbf{Cosa cambia} & \textbf{Cosa si invia} & \textbf{Compromesso}\\
+\midrule
+FedAvg & media pesata per $n_i$ & $w_i$ & semplice, soffre il client drift\\
+SCAFFOLD & gradiente locale corretto con $c-c_i$ & $w_i$ e $\Delta c_i$ & converge prima, payload $\times2$\\
+Fisher-avg & media pesata per importanza & $\theta_i$ e diag$(F_i)$ & ottimo con dati eterogenei, calcolo extra\\
+FedProto & si scambiano prototipi di classe & $p_{i,c}$ & comunicazione minima, serve un buon feature extractor\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Confronto dei metodi di FL trattati.}
+\end{center}
+
+\textbf{Direzioni aperte} (dalle conclusioni delle slide):
+\begin{itemize}
+    \item \textbf{Personalizzazione}: un modello adattato a ogni client invece di uno globale;
+    \item \textbf{Privacy}: differential privacy e secure aggregation, perché gli aggiornamenti possono far trapelare informazioni;
+    \item \textbf{Scalabilità}: gestire moltissimi client con poca banda.
+\end{itemize}
+
+\begin{importante}[Da ricordare]
+\begin{itemize}
+    \item Il FL addestra un modello comune senza spostare i dati: si scambiano solo aggiornamenti del modello.
+    \item La sfida principale sono i dati non-IID, che causano il \textbf{client drift}.
+    \item \textbf{FedAvg}: media pesata dei modelli locali con pesi $n_i/\sum n_j$; funziona bene con dati i.i.d.
+    \item \textbf{SCAFFOLD} corregge il gradiente locale con le control variates: $\nabla\Loss_i-c_i+c$.
+    \item \textbf{Fisher-averaging} pesa ogni parametro per la sua importanza (Fisher); con $F_i=I$ torna FedAvg.
+    \item \textbf{FedProto} scambia i prototipi di classe invece dei pesi: poca comunicazione e architetture diverse.
+    \item Aperti: personalizzazione, privacy (DP, secure aggregation), scalabilità.
+\end{itemize}
+\end{importante}
+
+
+\subsubsection{Domande da orale}
+\begin{enumerate}
+    \item Cos'è il Federated Learning e in cosa differisce dal training centralizzato?
+    \item Differenza tra cross-device e cross-silo.
+    \item Quali sono le quattro sfide principali del FL?
+    \item Scrivi la regola di aggregazione di FedAvg. Quando funziona e quando no?
+    \item Cos'è il client drift e perché con dati non-IID la media dei modelli può essere peggiore dei singoli?
+    \item Come SCAFFOLD corregge il drift? Che ruolo hanno $c$ e $c_i$ e cosa si paga in comunicazione?
+    \item Perché la Fisher è una misura di importanza? Come si ottiene la formula del Fisher-averaging e in che caso diventa FedAvg?
+    \item Come funziona FedProto e perché permette architetture diverse tra i client?
+\end{enumerate}
