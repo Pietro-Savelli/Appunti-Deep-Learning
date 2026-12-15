@@ -4820,7 +4820,6 @@ Alcune \textit{soluzioni}:
 \begin{itemize}
   \item i \textbf{VQ-VAE} usano gli \emph{straight-through estimator};
   \item i \textbf{Pixel-RNN} usano un addestramento autoregressivo (teacher forcing, massimizzazione della likelihood);
-  \item i gradienti surrogati, come il \textbf{Gumbel-Softmax}.
 \end{itemize}
 
 \subsection{Problemi del VAE}
@@ -5679,91 +5678,91 @@ tipo B nei successivi) che impedisce di vedere il futuro. Si addestra con la cro
 (un solo forward), mentre il sampling è sequenziale in ordine raster, quindi lento. La likelihood esplicita permette anomaly e novelty detection.
 \end{importante}
 
-%=====================================================================
-\section{Gumbel-Softmax}
-%=====================================================================
+% %=====================================================================
+% \section{Gumbel-Softmax}
+% %=====================================================================
 
-\subsection{Il problema della scelta hard}
-Una selezione discreta si scrive
-\[
-i^\star=\arg\max_i s_i,\qquad v=\mathrm{values}[i^\star].
-\]
-\texttt{argmax} restituisce un indice intero, quindi la loss calcolata da $v$ non manda alcun gradiente
-ai punteggi $s_i$ né alla query (nell'esempio delle slide \texttt{query.grad} è \texttt{None}).
+% \subsection{Il problema della scelta hard}
+% Una selezione discreta si scrive
+% \[
+% i^\star=\arg\max_i s_i,\qquad v=\mathrm{values}[i^\star].
+% \]
+% \texttt{argmax} restituisce un indice intero, quindi la loss calcolata da $v$ non manda alcun gradiente
+% ai punteggi $s_i$ né alla query (nell'esempio delle slide \texttt{query.grad} è \texttt{None}).
 
-\textbf{Richiamo: STE nel VQ-VAE.} L'encoder produce $z_e$, il nearest-neighbor seleziona $z_q=e_{k^\star}$;
-nel forward si usa il codice discreto, nel backward la quantizzazione è trattata come identità.
-È un'approssimazione del gradiente, non la derivata esatta.
+% \textbf{Richiamo: STE nel VQ-VAE.} L'encoder produce $z_e$, il nearest-neighbor seleziona $z_q=e_{k^\star}$;
+% nel forward si usa il codice discreto, nel backward la quantizzazione è trattata come identità.
+% È un'approssimazione del gradiente, non la derivata esatta.
 
-\subsection{Idea}
-Gumbel-Softmax campiona da una categorica nel forward, mantenendo un percorso differenziabile rispetto ai logits.
-Dato $\boldsymbol{\pi}=(\pi_1,\dots,\pi_K)$ (probabilità delle categorie, $\log\pi_k$ sono i logits), si aggiunge rumore Gumbel $g_k$ e si applica la softmax con temperatura $\lambda$:
-\[
-\boxed{y_k=\frac{\exp\big((\log\pi_k+g_k)/\lambda\big)}{\sum_{j}\exp\big((\log\pi_j+g_j)/\lambda\big)},\qquad g_k=-\log(-\log U),\ \ U\sim\mathcal{U}(0,1)}
-\]
-È simile al reparameterization trick del VAE: la casualità sta in $g_k$, che non dipende dai parametri, quindi il gradiente passa.
+% \subsection{Idea}
+% Gumbel-Softmax campiona da una categorica nel forward, mantenendo un percorso differenziabile rispetto ai logits.
+% Dato $\boldsymbol{\pi}=(\pi_1,\dots,\pi_K)$ (probabilità delle categorie, $\log\pi_k$ sono i logits), si aggiunge rumore Gumbel $g_k$ e si applica la softmax con temperatura $\lambda$:
+% \[
+% \boxed{y_k=\frac{\exp\big((\log\pi_k+g_k)/\lambda\big)}{\sum_{j}\exp\big((\log\pi_j+g_j)/\lambda\big)},\qquad g_k=-\log(-\log U),\ \ U\sim\mathcal{U}(0,1)}
+% \]
+% È simile al reparameterization trick del VAE: la casualità sta in $g_k$, che non dipende dai parametri, quindi il gradiente passa.
 
-\begin{center}
-\renewcommand{\arraystretch}{1.35}
-\begin{tabular}{|p{3.3cm}|p{5.2cm}|p{5.2cm}|}
-\hline
-\textbf{Scelta hard} & \textbf{Softmax} & \textbf{Gumbel-Softmax} \\
-\hline
-$y=\operatorname{onehot}(\arg\max_j\pi_j)$ & $y_k=\dfrac{e^{\pi_k/\lambda}}{\sum_j e^{\pi_j/\lambda}}$ & $y_k$ della formula sopra \\
-\hline
-discreta, non differenziabile & continua, differenziabile, deterministica & stocastica e differenziabile \\
-\hline
-\end{tabular}
-\end{center}
+% \begin{center}
+% \renewcommand{\arraystretch}{1.35}
+% \begin{tabular}{|p{3.3cm}|p{5.2cm}|p{5.2cm}|}
+% \hline
+% \textbf{Scelta hard} & \textbf{Softmax} & \textbf{Gumbel-Softmax} \\
+% \hline
+% $y=\operatorname{onehot}(\arg\max_j\pi_j)$ & $y_k=\dfrac{e^{\pi_k/\lambda}}{\sum_j e^{\pi_j/\lambda}}$ & $y_k$ della formula sopra \\
+% \hline
+% discreta, non differenziabile & continua, differenziabile, deterministica & stocastica e differenziabile \\
+% \hline
+% \end{tabular}
+% \end{center}
 
-\subsection{Temperatura}
-\begin{itemize}
-  \item $\lambda$ alta: distribuzione più morbida e diffusa;
-  \item $\lambda$ bassa: distribuzione concentrata su una categoria;
-  \item $\lambda\to0$: $\mathbf{y}$ diventa approssimativamente one-hot.
-\end{itemize}
-Con logits $[2.0,\,0.5,\,1.0]$ la softmax a $\lambda=1$ è più morbida che a $\lambda=0.1$.
-Il rumore può cambiare la categoria favorita nel singolo campionamento.
+% \subsection{Temperatura}
+% \begin{itemize}
+%   \item $\lambda$ alta: distribuzione più morbida e diffusa;
+%   \item $\lambda$ bassa: distribuzione concentrata su una categoria;
+%   \item $\lambda\to0$: $\mathbf{y}$ diventa approssimativamente one-hot.
+% \end{itemize}
+% Con logits $[2.0,\,0.5,\,1.0]$ la softmax a $\lambda=1$ è più morbida che a $\lambda=0.1$.
+% Il rumore può cambiare la categoria favorita nel singolo campionamento.
 
-\subsection{PyTorch}
-Con \texttt{hard=True} si ottiene un campione one-hot nel forward e si usano i gradienti soft nel backward (straight-through).
-\begin{lstlisting}
-import torch
-import torch.nn.functional as F
+% \subsection{PyTorch}
+% Con \texttt{hard=True} si ottiene un campione one-hot nel forward e si usano i gradienti soft nel backward (straight-through).
+% \begin{lstlisting}
+% import torch
+% import torch.nn.functional as F
 
-logits = torch.tensor([[2.0, 0.01, 1.0]], requires_grad=True)
-tau = 0.5
+% logits = torch.tensor([[2.0, 0.01, 1.0]], requires_grad=True)
+% tau = 0.5
 
-y_soft1 = F.gumbel_softmax(logits, tau=tau, hard=False)
-y_soft2 = F.gumbel_softmax(logits, tau=tau, hard=False)
-y_hard  = F.gumbel_softmax(logits, tau=tau, hard=True)
-\end{lstlisting}
-Le due chiamate soft danno risultati diversi perché il rumore viene ricampionato.
+% y_soft1 = F.gumbel_softmax(logits, tau=tau, hard=False)
+% y_soft2 = F.gumbel_softmax(logits, tau=tau, hard=False)
+% y_hard  = F.gumbel_softmax(logits, tau=tau, hard=True)
+% \end{lstlisting}
+% Le due chiamate soft danno risultati diversi perché il rumore viene ricampionato.
 
-\textbf{Esempio di selezione con attention.}
-\begin{lstlisting}
-scores = torch.matmul(keys, query.T).squeeze()
-weights = F.gumbel_softmax(scores, tau=0.1, hard=True)
+% \textbf{Esempio di selezione con attention.}
+% \begin{lstlisting}
+% scores = torch.matmul(keys, query.T).squeeze()
+% weights = F.gumbel_softmax(scores, tau=0.1, hard=True)
 
-selected_value = torch.sum(weights.unsqueeze(1) * values)
-loss = selected_value ** 2
-loss.backward()
+% selected_value = torch.sum(weights.unsqueeze(1) * values)
+% loss = selected_value ** 2
+% loss.backward()
 
-print("Selected value:", selected_value.item())
-print("Gradient w.r.t. query:", query.grad)
-\end{lstlisting}
-Il forward sceglie un solo elemento (valore $30.0$ nella slide), ma il gradiente surrogato arriva alla query e risulta non nullo.
+% print("Selected value:", selected_value.item())
+% print("Gradient w.r.t. query:", query.grad)
+% \end{lstlisting}
+% Il forward sceglie un solo elemento (valore $30.0$ nella slide), ma il gradiente surrogato arriva alla query e risulta non nullo.
 
-\subsection{Applicazione: conditional computation e Mixture of Experts}
-La \textbf{conditional computation} attiva solo una parte del modello per ogni input (inferenza sparsa ed efficiente).
-Nelle \textbf{Mixture of Experts (MoE)} un router seleziona gli esperti da attivare, ma $\arg\max_i\operatorname{scores}_i$ non è differenziabile.
-Con Gumbel-Softmax il routing diventa differenziabile (vettore soft, o hard-annealed simile a one-hot) e si addestra con gradient descent.
+% \subsection{Applicazione: conditional computation e Mixture of Experts}
+% La \textbf{conditional computation} attiva solo una parte del modello per ogni input (inferenza sparsa ed efficiente).
+% Nelle \textbf{Mixture of Experts (MoE)} un router seleziona gli esperti da attivare, ma $\arg\max_i\operatorname{scores}_i$ non è differenziabile.
+% Con Gumbel-Softmax il routing diventa differenziabile (vettore soft, o hard-annealed simile a one-hot) e si addestra con gradient descent.
 
-\begin{importante}[Da saper dire a voce]
-\texttt{argmax} e il campionamento categorico bloccano il gradiente. Gumbel-Softmax somma rumore Gumbel ai logits e applica una softmax
-con temperatura $\lambda$: $\lambda\to0$ dà un one-hot, ma il percorso resta differenziabile. Con \texttt{hard=True} il forward è discreto e il backward usa il gradiente soft.
-Si usa, ad esempio, nel routing delle MoE.
-\end{importante}
+% \begin{importante}[Da saper dire a voce]
+% \texttt{argmax} e il campionamento categorico bloccano il gradiente. Gumbel-Softmax somma rumore Gumbel ai logits e applica una softmax
+% con temperatura $\lambda$: $\lambda\to0$ dà un one-hot, ma il percorso resta differenziabile. Con \texttt{hard=True} il forward è discreto e il backward usa il gradiente soft.
+% Si usa, ad esempio, nel routing delle MoE.
+% \end{importante}
 
 \subsection{Schema finale per il ripasso}
 \begin{center}
@@ -6209,4 +6208,5 @@ MoE routing & selezione degli esperti & Gumbel-Softmax rende addestrabile il rou
 %\input{Self_SupervisedUpdated.tex}
 \input{Continual_Learning_appunti.tex}
 \input{Federated_Learning_appunti.tex}
+\input{Transfer_Learning.tex}
 \end{document}

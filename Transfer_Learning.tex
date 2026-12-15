@@ -1,0 +1,787 @@
+%=====================================================================
+\section{Transfer Learning}
+%=====================================================================
+
+\subsection{Il punto di partenza: overfitting e incertezza epistemica}
+\begin{definizione}[Overfitting]
+Il modello impara dal training set dei pattern che \textbf{non generalizzano} ai dati
+mai visti: l'errore di training scende mentre quello di validation/test sale.
+Le cause tipiche sono un modello troppo complesso, pochi dati o poca regolarizzazione.
+\end{definizione}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=0.6\linewidth,height=4.2cm,
+    xlabel={Epoche},ylabel={Errore},
+    xmin=0,xmax=10,ymin=0,ymax=1.1,domain=0.3:10,samples=80,
+    xticklabels={},yticklabels={},
+    legend style={at={(0.97,0.97)},anchor=north east,font=\small}]
+\addplot[blue!70!black,very thick]{0.9*exp(-0.35*x)+0.05};
+\addlegendentry{training}
+\addplot[red!75!black,very thick]{0.9*exp(-0.45*x)+0.012*(x-3)^2+0.12};
+\addlegendentry{validation}
+\draw[dashed,gray] (axis cs:4.3,0) -- (axis cs:4.3,1.1);
+\node[font=\scriptsize,gray!60!black,anchor=south west] at (axis cs:4.4,0.85) {inizio overfitting};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+L'overfitting è legato all'\textbf{incertezza epistemica}.
+
+\begin{definizione}[Incertezza epistemica]
+È l'incertezza sui \textbf{parametri} del modello dovuta a mancanza di conoscenza o di
+dati di training. Con pochi dati ci sono tanti modelli diversi che spiegano allo stesso
+modo il training set, e non sappiamo quale sia quello giusto.
+\end{definizione}
+
+\subsubsection*{Come si riduce l'incertezza epistemica}
+\begin{enumerate}
+    \item \textbf{Raccogliere più dati}: spesso è la soluzione più efficace, ma in ambiti come imaging medico o eventi rari raccogliere e annotare dati può essere costoso o impossibile.
+    \item \textbf{Regolarizzare}: weight decay (L2), dropout, data augmentation, early stopping e pruning incoraggiano modelli che generalizzano meglio.
+    \item \textbf{Inserire conoscenza a priori nel modello}: è l'\emph{inductive bias}, ed è
+    da qui che nasce il Transfer Learning.
+\end{enumerate}
+
+%=====================================================================
+\subsection{Inductive bias}
+%=====================================================================
+\begin{definizione}[Inductive bias]
+L'\textbf{inductive bias} è l'insieme di assunzioni, vincoli o conoscenze a priori
+inseriti in un algoritmo di apprendimento, che gli fanno preferire certe ipotesi
+rispetto ad altre quando più ipotesi spiegano \emph{ugualmente bene} i dati di training.
+\end{definizione}
+
+\textbf{Formalmente.} Sia $\mathcal{H}$ lo spazio di tutte le ipotesi (tutti i modelli
+possibili) e $D$ il dataset. L'inductive bias $B$ è ciò che l'algoritmo usa per scegliere
+\emph{una} ipotesi $h^*$ tra tutte quelle compatibili con i dati:
+\[
+\boxed{
+h^*=\argmin_{h\in\mathcal{H}}\ \Loss(h,D)\qquad\text{s.t. } h\in B,
+\qquad B\subset\mathcal{H}\ \ \text{oppure}\ \ B:\mathcal{H}\to\R
+}
+\]
+
+Le due scritture corrispondono ai due modi di vedere il bias:
+\begin{itemize}
+    \item \textbf{Restriction bias} ($B\subset\mathcal{H}$): si \emph{toglie} una parte dello
+    spazio delle ipotesi. Alcuni modelli non si possono proprio rappresentare.
+    \item \textbf{Preference bias} ($B:\mathcal{H}\to\R$): tutte le ipotesi restano possibili,
+    ma si dà un punteggio a ciascuna e si preferiscono quelle con punteggio migliore
+    (ad esempio la regolarizzazione L2 preferisce pesi piccoli).
+\end{itemize}
+
+\textbf{Esempi visti nel corso}
+\begin{itemize}
+    \item \textbf{CNN}: le immagini hanno pattern \emph{locali} e \emph{invarianti per
+    traslazione}, quindi si usano filtri piccoli con pesi condivisi.
+    \item \textbf{Sparse Autoencoder}: si assume che rappresentazioni sparse catturino
+    feature semantiche significative.
+    \item \textbf{GNN}: la matrice di adiacenza codifica la struttura del dominio
+    (chi è collegato a chi).
+    \item \textbf{Transformer}: hanno un inductive bias \emph{debole} rispetto a CNN e GNN
+    (ogni token può guardare tutti gli altri), per questo servono molti più dati.
+\end{itemize}
+
+%=====================================================================
+\subsection{Cos'è il Transfer Learning}
+%=====================================================================
+\begin{definizione}[Transfer Learning]
+Il \textbf{Transfer Learning} riusa la conoscenza appresa su un dominio/task
+\textbf{sorgente} ricco di dati per migliorare le prestazioni su un dominio/task
+\textbf{target} con pochi dati. Le rappresentazioni imparate sul sorgente vengono adattate
+al target.
+\end{definizione}
+
+\textbf{Esempio 1 (visione)}
+\begin{enumerate}
+    \item Si pre-addestra una CNN su ImageNet (task sorgente).
+    \item Si ottengono i pesi appresi.
+    \item Si usano questi pesi come \textbf{inizializzazione} per addestrare sul nuovo task
+    (\textbf{fine-tuning}), ad esempio la classificazione di immagini mediche.
+\end{enumerate}
+\textbf{Esempio 2 (NLP)}: si pre-addestra un language model su Wikipedia e poi lo si
+fa fine-tuning per la sentiment analysis.
+
+\begin{center}
+\begin{tikzpicture}[
+    blk/.style={draw,thick,minimum width=0.55cm,minimum height=1.5cm},
+    arr/.style={-{Latex[length=2mm]},thick}
+]
+% sorgente
+\node[font=\small\bfseries] at (1.4,1.35) {Task sorgente (ImageNet)};
+\foreach \i in {0,...,3}{\node[blk,fill=blue!15] at (\i*0.75,0) {};}
+\node[blk,fill=orange!30] at (3.2,0) {};
+\node[font=\scriptsize,below] at (1.15,-0.85) {backbone};
+\node[font=\scriptsize,below,align=center] at (3.2,-0.85) {head\\(1000 classi)};
+% freccia
+\draw[arr] (3.9,0) -- node[above,font=\small]{copia i pesi} (6.3,0);
+% target
+\node[font=\small\bfseries] at (8.1,1.35) {Task target (immagini mediche)};
+\foreach \i in {0,...,3}{\node[blk,fill=blue!15] at (6.9+\i*0.75,0) {};}
+\node[blk,fill=green!30] at (10.1,0) {};
+\node[font=\scriptsize,below,align=center] at (8.05,-0.85) {backbone\\pre-addestrato};
+\node[font=\scriptsize,below,align=center] at (10.1,-0.85) {nuova head\\($K$ classi)};
+\end{tikzpicture}
+\captionof{figure}{Il backbone viene copiato dal modello sorgente, la head finale viene sostituita perché il numero di classi cambia.}
+\end{center}
+
+\subsubsection{Perché il Transfer Learning è un inductive bias}
+\textbf{Assunzione}: l'ipotesi ottima per il task target è probabilmente \emph{simile} a
+una buona ipotesi per il task sorgente. In termini di parametri: il pre-training fornisce
+$\theta_S$ già \textbf{vicino} alla soluzione ottima $\theta_T^*$ del target.
+
+\begin{itemize}
+    \item Le feature imparate sul sorgente (bordi, texture, forme, strutture semantiche)
+    sono utili anche sul target.
+    \item Il modello pre-addestrato fa da \textbf{prior forte}: riduce l'incertezza
+    epistemica quando i dati target sono pochi.
+\end{itemize}
+
+\subsubsection{Oltre il fine-tuning}
+Il fine-tuning è il modo più comune di trasferire conoscenza, ma non l'unico:
+\begin{itemize}
+    \item \textbf{Knowledge Distillation}: si trasferisce conoscenza da un modello
+    \emph{teacher} a un modello \emph{student} tramite \emph{soft target} (vedi più avanti).
+    \item \textbf{Domain Adaptation}: un caso particolare di transfer learning.
+\end{itemize}
+
+In tutti i casi l'idea è la stessa: usare conoscenza a priori per avere bisogno di meno
+dati e generalizzare meglio.
+
+%=====================================================================
+\subsection{Fine-Tuning}
+%=====================================================================
+\subsubsection{vantaggi e standard}
+
+\begin{itemize}
+    \item \textbf{Prestazioni}: soprattutto quando il dataset target è piccolo, il pre-training consente spesso risultati migliori rispetto a una rete inizializzata casualmente. Il vantaggio tende a ridursi quando aumenta la quantità di dati target.
+    \item \textbf{Vincoli computazionali}: addestrare da zero modelli molto grandi richiede risorse enormi.
+    \item \textbf{Disponibilità dei dati}: i grandi dataset necessari al pre-training non sono sempre accessibili o sono costosi da raccogliere e annotare.
+    \item \textbf{Riuso e \emph{time-to-market}}: le librerie forniscono pesi e architetture già validati, azzerando i costi di pre-training e design di base.
+\end{itemize}
+
+\begin{importante}[Da ricordare]
+Il fine-tuning aiuta \textbf{tanto} con pochi dati, \textbf{poco} con tanti dati. Ma anche
+quando l'accuratezza finale è uguale, si converge prima.
+\end{importante}
+
+\subsubsection{Congelare i layer (freezing)}
+I primi layer di una rete catturano feature generiche di basso livello (bordi, texture,
+pattern semplici) che servono per quasi ogni task. Si possono quindi \textbf{congelare}:
+i loro pesi non vengono aggiornati durante il fine-tuning.
+
+\textbf{Vantaggi}
+\begin{itemize}
+    \item \textbf{Riduzione del costo}: non si calcolano e memorizzano i gradienti dei pesi congelati.
+    \item \textbf{Preservazione delle feature}: si riduce il rischio di modificare rappresentazioni già utili.
+    \item \textbf{Meno overfitting}: si aggiornano meno parametri, aspetto utile quando il dataset target è piccolo.
+    \item \textbf{Stabilità}: l'ottimizzazione si concentra sui layer specifici del nuovo task.
+\end{itemize}
+
+\subsubsection*{Quali e quanti layer addestrare?}
+La scelta di quali layer congelare (\emph{freezing}) dipende principalmente dalla
+\textbf{dimensione del dataset target} e dalla \textbf{similarità} con il dominio sorgente:
+
+\begin{center}
+\begin{tikzpicture}[
+    fz/.style={draw,thick,fill=gray!25,minimum width=0.55cm,minimum height=0.8cm},
+    tr/.style={draw,thick,fill=red!35,minimum width=0.55cm,minimum height=0.8cm}
+]
+\node[anchor=east,font=\small] at (-0.4,0) {Linear probing};
+\foreach \i in {0,...,4}{\node[fz] at (\i*0.7,0) {};}
+\node[tr] at (3.5,0) {};
+
+\node[anchor=east,font=\small] at (-0.4,-1.1) {Ultimi $N$ layer};
+\foreach \i in {0,...,2}{\node[fz] at (\i*0.7,-1.1) {};}
+\foreach \i in {3,...,5}{\node[tr] at (\i*0.7,-1.1) {};}
+
+\node[anchor=east,font=\small] at (-0.4,-2.2) {Tutta la rete};
+\foreach \i in {0,...,5}{\node[tr] at (\i*0.7,-2.2) {};}
+
+\node[fz,minimum width=0.4cm,minimum height=0.4cm] at (5.2,-0.6) {};
+\node[anchor=west,font=\small] at (5.5,-0.6) {congelato};
+\node[tr,minimum width=0.4cm,minimum height=0.4cm] at (5.2,-1.3) {};
+\node[anchor=west,font=\small] at (5.5,-1.3) {addestrato};
+\draw[-{Latex[length=2mm]},thick,gray] (0,-2.9) -- (3.5,-2.9) node[midway,below,font=\scriptsize] {input $\to$ output};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+    \item \textbf{Last layer only (Linear Probing):}
+    si addestra solo il classificatore finale, mentre il backbone
+    rimane completamente congelato.
+    \textit{Compromesso:} è veloce e poco incline all'overfitting,
+    ma offre poca flessibilità.
+
+   Viene spesso utilizzato in letteratura per valutare la qualità delle feature 
+   apprese durante il pre-training: se un semplice classificatore riesce a ottenere 
+   buone prestazioni mantenendo il backbone congelato, significa che le feature
+    estratte sono già efficaci per il task downstream.
+
+    \item \textbf{Last $N$ layers (Fine-Tuning parziale):}
+    si addestrano gli ultimi $N$ layer della rete, mantenendo
+    congelati quelli iniziali.
+    \textit{Compromesso:} rappresenta un compromesso tra adattamento
+    e rischio di overfitting.
+
+    \item \textbf{All layers (Fine-Tuning completo):}
+    si addestra l'intera rete, senza congelare alcun layer.
+    \textit{Compromesso:} offre la massima flessibilità, ma richiede
+    più dati e comporta un maggiore rischio di overfitting.
+\end{itemize}
+
+\textbf{Come scegliere} quali frizzare:
+\begin{itemize}
+    \item \textbf{Dimensione del dataset target}: con pochi esempi è preferibile aggiornare pochi parametri; con molti dati si può adattare una parte più ampia della rete.
+    \item \textbf{Somiglianza tra source e target}: se i task sono simili, le feature sono già adatte e può bastare Linear Probing o l'aggiornamento degli ultimi layer. Se sono molto diversi, può servire adattare tutta la rete.
+\end{itemize}
+
+\subsubsection{Strategie di learning rate}
+\textbf{Learning Rate (LR):} è il parametro che determina
+l'ampiezza degli aggiornamenti applicati ai pesi della rete
+durante l'addestramento. Un LR troppo alto può rendere
+l'apprendimento instabile, mentre uno troppo basso rallenta
+la convergenza.
+
+\begin{itemize}
+    \item \textbf{LR uniforme}: stesso learning rate per tutti i layer addestrabili.
+    Semplice, ma può essere sub-ottimale: i primi layer rischiano di essere aggiornati
+    troppo o troppo poco.
+    \item \textbf{LR specifico per layer}: LR più alto per gli ultimi layer (specifici del
+    task) e più basso per i primi. Così le feature di alto livello si adattano in fretta e
+    quelle di basso livello restano quasi intatte. È chiamata anche \textbf{Slow Learner}.
+    \item \textbf{Warmup}: il LR parte basso e cresce gradualmente nelle prime iterazioni,
+    per non rovinare i pesi pre-addestrati con passi troppo grandi all'inizio. È
+    importante soprattutto quando si addestrano tutti i layer.
+\end{itemize}
+
+\subsubsection{Limiti del fine-tuning}
+\begin{itemize}
+    \item \textbf{Rigidità architetturale}: si eredita l'architettura del modello
+    pre-addestrato, che può non essere ottimale per il nuovo task (ad esempio troppi layer
+    $\to$ calcolo inutile).
+    \item \textbf{Dipendenza da dati/modelli esterni}: servono i modelli pre-addestrati e i
+    loro dataset, con eventuali vincoli di licenza o di uso.
+    \item \textbf{Bias ereditati}: i bias presenti nel dataset sorgente passano al task
+    target e possono anche essere amplificati.
+    \item \textbf{Storage}: il fine-tuning aggiorna \emph{tutti} i parametri. Con modelli
+    grandi (LLM da miliardi di parametri) bisogna salvare una copia completa del modello per
+    ogni task: molta memoria e disco, costi alti in deploy e poca flessibilità nel passare
+    da un task all'altro su dispositivi con poche risorse. Le tecniche
+    \textbf{PEFT} (Parameter-Efficient Fine-Tuning: LoRA, adapter, prefix-tuning) risolvono
+    questo problema (prossima lezione).
+\end{itemize}
+
+
+\begin{importante}[Riepilogo fine-tuning]
+\textbf{Aspetti tecnici}: quali layer addestrare (ultimo/ultimi $N$/tutti), quali
+congelare, LR uniforme o per layer + warmup, gestione della BatchNorm (pesi congelati e
+statistiche aggiornate, oppure tutto addestrato).
+
+\textbf{Vantaggi}: prestazioni alte con pochi dati target, costo minore del training da
+zero, convergenza più veloce.
+
+\textbf{Limiti}: dipendenza da modelli e dataset esterni, bias ereditati dal sorgente,
+storage elevato per avere tante versioni fine-tuned.
+\end{importante}
+
+%=====================================================================
+\subsection{Approcci Teacher--Student}
+%=====================================================================
+
+\subsubsection{Perché trasferire la conoscenza a un modello più piccolo?}
+
+Modelli molto profondi ed ensemble possono ottenere prestazioni elevate, ma richiedono molta memoria e calcolo. Questo è un problema soprattutto in fase di \textbf{deployment}, quando il modello deve funzionare in tempo reale o su dispositivi con risorse limitate.
+
+Le slide richiamano due idee:
+\begin{itemize}
+    \item \textbf{Profondità}: in presenza di molti dati, reti più profonde possono apprendere pattern complessi e rappresentazioni gerarchiche, migliorando le prestazioni. Le connessioni residue (ResNet) aiutano a rendere addestrabili reti profonde.
+    \item \textbf{Deep Ensembles}: si addestrano più modelli indipendenti, con inizializzazioni casuali e ordine dei dati differenti. I modelli possono convergere a minimi diversi, tutti compatibili con i dati.
+\end{itemize}
+
+\begin{definizione}[Deep Ensemble e incertezza]
+Un \textbf{Deep Ensemble} combina le predizioni di più reti addestrate indipendentemente. Il disaccordo tra i modelli fornisce un'indicazione dell'\textbf{incertezza epistemica}: se tutti concordano, la predizione è più stabile; se producono risultati diversi, il modello è più incerto.
+\end{definizione}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.4\textwidth]{Immagini/Screenshot 2026-12-13 175509.png}
+\end{figure}
+
+Profondità ed ensemble sfruttano la ridondanza delle rappresentazioni per ottenere prestazioni e robustezza, ma sono costosi da eseguire.
+
+\textbf{La domanda diventa:} \emph{possiamo conservare gran parte della conoscenza acquisita da un modello complesso trasferendola a un unico modello più piccolo?}
+
+\begin{importante}[Idea]
+Si può usare un modello grande e costoso durante il training per estrarre conoscenza dai dati, e trasferirla a un modello piccolo ed efficiente per il deployment. Si separano così due obiettivi: addestrare per ottenere accuratezza e distribuire per ottenere efficienza.
+\end{importante}
+
+%=====================================================================
+\subsection{Knowledge Distillation (KD)}
+%=====================================================================
+\begin{definizione}[Knowledge Distillation]
+La \textbf{Knowledge Distillation (KD)} è una tecnica Teacher--Student in cui un modello più piccolo (\textit{student}) viene addestrato a imitare le predizioni di un modello più grande o più accurato (\textit{teacher}).
+\end{definizione}
+
+Il teacher può essere un singolo modello complesso oppure un ensemble, le cui
+ predizioni vengono aggregate. Lo student non deve necessariamente avere la 
+ stessa architettura: deve \textit{imparare a riprodurre il comportamento del teacher, 
+non a copiarne i parametri}.
+
+\subsubsection{Softmax con temperatura}
+
+Un classificatore produce prima delle \textbf{logits} $z_i$, cioè punteggi non normalizzati assegnati alle classi. Applicando la softmax si ottengono le probabilità.
+
+Il teacher produce un logit $z_i$ per ogni classe $i$. Invece della softmax normale si
+usa una softmax con \textbf{temperatura} $T>1$:
+\[
+\boxed{
+p_i^{(T)}=\frac{\exp(z_i/T)}{\sum_j\exp(z_j/T)}
+}
+\]
+Dividere i logit per $T$ li ``schiaccia'' verso lo zero, quindi le differenze tra le
+classi contano meno. Aumentando $T$:
+\begin{itemize}
+    \item la confidenza sulla classe più probabile scende;
+    \item cresce la probabilità delle classi che il teacher considera \emph{simili}.
+\end{itemize}
+Con $T=1$ si torna alla softmax normale. \textbf{In inferenza si rimette $T=1$.}
+
+\textbf{QUINDI:} Più alta è $T$ più informazioni secondarie passo allo student
+
+\begin{osservazione}[Esempio numerico]
+Logit del teacher per (gatto, cane, auto): $z=(5,\,3,\,1)$.
+\begin{center}
+\begin{tabular}{c|ccc}
+ & gatto & cane & auto\\
+\hline
+$T=1$ & 0.867 & 0.117 & 0.016\\
+$T=2$ & 0.665 & 0.245 & 0.090\\
+$T=4$ & 0.506 & 0.307 & 0.186
+\end{tabular}
+\end{center}
+Con $T=1$ l'output è quasi un one-hot e il fatto che ``cane'' sia molto più simile a
+``gatto'' di ``auto'' quasi non si vede. Con $T=4$ questa informazione diventa evidente.
+\end{osservazione}
+
+\begin{center}
+\begin{tikzpicture}
+
+% --- Grafico 1: T = 1 ---
+\begin{axis}[
+    ybar,
+    width=0.72\linewidth,
+    height=3.2cm,
+    bar width=22pt,
+    ymin=0, ymax=1,
+    ytick={0, 0.2, 0.4, 0.6, 0.8, 1.0},
+    ymajorgrids=true,
+    xmajorgrids=true,
+    grid style={dotted, gray!50},
+    axis lines*=left,
+    symbolic x coords={gatto, cane, auto},
+    xtick=data,
+    enlarge x limits=0.25,
+    title={Softmax su 3 classi --- $T = 1$ (piccata / overconfident)},
+    ylabel={Probabilità},
+    title style={font=\small, yshift=-4pt},
+    tick label style={font=\footnotesize},
+    label style={font=\footnotesize},
+]
+\addplot[fill=blue!65!cyan!80, draw=none] coordinates {(gatto,0.867) (cane,0.117) (auto,0.016)};
+\end{axis}
+
+% --- Grafico 2: T = 2 ---
+\begin{axis}[
+    yshift=-3.4cm,
+    ybar,
+    width=0.72\linewidth,
+    height=3.2cm,
+    bar width=22pt,
+    ymin=0, ymax=1,
+    ytick={0, 0.2, 0.4, 0.6, 0.8, 1.0},
+    ymajorgrids=true,
+    xmajorgrids=true,
+    grid style={dotted, gray!50},
+    axis lines*=left,
+    symbolic x coords={gatto, cane, auto},
+    xtick=data,
+    enlarge x limits=0.25,
+    title={Softmax su 3 classi --- $T = 2$},
+    ylabel={Probabilità},
+    title style={font=\small, yshift=-4pt},
+    tick label style={font=\footnotesize},
+    label style={font=\footnotesize},
+]
+\addplot[fill=blue!65!cyan!80, draw=none] coordinates {(gatto,0.665) (cane,0.245) (auto,0.090)};
+\end{axis}
+
+% --- Grafico 3: T = 4 ---
+\begin{axis}[
+    yshift=-6.8cm,
+    ybar,
+    width=0.72\linewidth,
+    height=3.2cm,
+    bar width=22pt,
+    ymin=0, ymax=1,
+    ytick={0, 0.2, 0.4, 0.6, 0.8, 1.0},
+    ymajorgrids=true,
+    xmajorgrids=true,
+    grid style={dotted, gray!50},
+    axis lines*=left,
+    symbolic x coords={gatto, cane, auto},
+    xtick=data,
+    enlarge x limits=0.25,
+    title={Softmax su 3 classi --- $T = 4$},
+    ylabel={Probabilità},
+    xlabel={Classe},
+    title style={font=\small, yshift=-4pt},
+    tick label style={font=\footnotesize},
+    label style={font=\footnotesize},
+]
+\addplot[fill=blue!65!cyan!80, draw=none] coordinates {(gatto,0.506) (cane,0.307) (auto,0.186)};
+\end{axis}
+
+\end{tikzpicture}
+\captionof{figure}{Effetto della temperatura $T$ sulla distribuzione softmax: aumentando $T$, il picco sulla classe principale si abbassa ed emergono le somiglianze tra le classi.}
+\end{center}
+
+Lo student viene addestrato usando contemporaneamente:
+\begin{enumerate}
+    \item le \textbf{etichette vere} del dataset (\textit{hard targets});
+    \item le \textbf{predizioni morbide del teacher} (\textit{soft targets}).
+\end{enumerate}
+
+La loss indicata nelle slide è:
+\[
+\boxed{
+\Loss_{\text{student}}=
+\alpha\,\Loss_{\mathrm{CE}}\big(y,\softmax(z_s)\big)
++(1-\alpha)\,T^2\,
+\Loss_{\mathrm{CE}}\big(
+\softmax(z_t/T),\softmax(z_s/T)
+\big)
+}
+\]
+
+dove:
+\begin{itemize}
+    \item $z_t$: logits prodotte dal teacher;
+    \item $z_s$: logits prodotte dallo student;
+    \item $y$: etichetta vera, rappresentata come vettore one-hot;
+    \item $\softmax$: trasforma le logits in probabilità;
+    \item $T$: temperatura usata per ammorbidire le distribuzioni;
+    \item $\alpha\in[0,1]$: bilancia il contributo delle etichette vere e quello del teacher.
+\end{itemize}
+
+Il primo termine è una normale cross-entropy tra etichetta vera e predizione dello student.
+
+Il secondo confronta la distribuzione del teacher con quella dello student, entrambe calcolate con temperatura $T$.
+
+Il fattore $T^2$ compensa la variazione della scala dei gradienti introdotta dalla temperatura, così che il contributo della distillazione non diventi troppo piccolo quando $T$ aumenta.
+
+\textbf{Procedura}
+\begin{enumerate}
+    \item Si passa l'input al teacher e si ottengono le logits $z_t$.
+    \item Si passa lo stesso input allo student e si ottengono le logits $z_s$.
+    \item Si calcolano la cross-entropy sulle etichette vere e la loss di distillazione sulle distribuzioni ammorbidite.
+    \item Si combinano i due termini e si aggiornano \textbf{solo i parametri dello student}.
+\end{enumerate}
+
+\begin{osservazione}[Ruolo di $\alpha$]
+Se $\alpha$ è alto, lo student dà più importanza alle etichette vere. Se $\alpha$ è basso, imita maggiormente il teacher. I due segnali sono complementari: il primo indica la classe corretta, il secondo fornisce informazioni aggiuntive su come il teacher distingue le classi.
+\end{osservazione}
+
+
+\begin{center}
+\begin{tikzpicture}[
+    box/.style={draw,rounded corners,thick,align=center,minimum height=0.9cm},
+    arr/.style={-{Latex[length=2mm]},thick}
+]
+\node[box,fill=blue!8] (x) at (0,0) {input $x$};
+\node[box,fill=orange!15,minimum width=2.8cm] (t) at (3.3,1.3) {Teacher\\(grande, congelato)};
+\node[box,fill=green!12,minimum width=2.2cm] (s) at (3.3,-1.3) {Student\\(piccolo)};
+\node[box] (pt) at (7.0,1.3) {$\sigma(z_t/T)$};
+\node[box] (ps) at (7.0,-0.3) {$\sigma(z_s/T)$};
+\node[box] (ph) at (7.0,-1.9) {$\sigma(z_s)$};
+\node[box,fill=red!7] (soft) at (10.4,0.5) {loss soft\\$T^2\,\Loss_{CE}$};
+\node[box,fill=red!7] (hard) at (10.4,-1.9) {loss hard\\$\Loss_{CE}$ con $y$};
+\draw[arr] (x) |- (t);
+\draw[arr] (x) |- (s);
+\draw[arr] (t) -- node[above,font=\scriptsize]{$z_t$} (pt);
+\draw[arr] (s.east) -- ++(0.6,0) |- node[pos=0.75,above,font=\scriptsize]{$z_s$} (ps);
+\draw[arr] (s.east) -- ++(0.6,0) |- (ph);
+\draw[arr] (pt) -- (soft);
+\draw[arr] (ps) -- (soft);
+\draw[arr] (ph) -- (hard);
+\end{tikzpicture}
+\captionof{figure}{Schema della Knowledge Distillation. Il gradiente aggiorna solo lo student.}
+\end{center}
+
+\subsubsection{Dark Knowledge}
+Perché la KD funziona così bene?
+
+\begin{definizione}[Dark Knowledge]
+È l'informazione contenuta nelle \textbf{probabilità relative delle classi diverse dalla
+più probabile} (le classi non-argmax), detta anche \emph{informazione secondaria}.
+Codifica la struttura di similarità tra le classi imparata dal teacher.
+\end{definizione}
+
+Esempio: per l'immagine di un gatto il teacher (a $T=2$) può dare
+$[\text{gatto}: 0.665,\ \text{cane}: 0.245,\ \text{auto}: 0.090]$. La label one-hot
+dice solo ``è un gatto''. Il teacher dice anche ``assomiglia un po' a un cane, e per
+niente a un'auto''.
+
+\begin{itemize}
+    \item Queste probabilità secondarie aiutano lo student a costruire \textbf{confini di
+    decisione} più ricchi di quelli che permettono le label one-hot.
+    \item Ogni esempio di training impone \textbf{molti più vincoli sui pesi}: con una
+    one-hot c'è un solo numero informativo, con i soft target ce ne sono $K$.
+    \item I soft target sono un \textbf{ottimo regolarizzatore}: impediscono al modello di
+    diventare troppo sicuro.
+\end{itemize}
+
+\subsubsection{Distillazione direttamente sulle logits}
+
+Un'alternativa consiste nel confrontare direttamente le \textbf{attivazioni pre-softmax}, cioè le logits del teacher e dello student, usando la Mean Squared Error:
+\[
+\boxed{
+\Loss_{\text{logit}}=
+\frac{1}{K}\sum_{i=1}^{K}(z_{t,i}-z_{s,i})^2
+}
+\]
+dove $K$ è il numero di classi.
+
+Questa loss può essere combinata con la cross-entropy sulle etichette vere. Il vantaggio è evitare la possibile perdita di informazione introdotta dalla softmax e trasferire direttamente le relazioni secondarie codificate nei punteggi del teacher.
+
+\subsubsection*{Applicazioni della Knowledge Distillation}
+
+\begin{itemize}
+    \item \textbf{Model compression}: ridurre memoria e costo computazionale, ad esempio per dispositivi mobile o edge.
+    \item \textbf{Riduzione della latenza}: usare modelli più veloci in applicazioni real-time, come riconoscimento vocale e analisi video.
+    \item \textbf{Ensemble-to-single}: sostituire un ensemble costoso con un unico modello che ne conserva gran parte delle prestazioni.
+    \item \textbf{Cross-architecture transfer}: trasferire conoscenza da una CNN a un Transformer o viceversa.
+    \item \textbf{Domain adaptation}: usare un teacher addestrato in un dominio per guidare uno student in un dominio correlato ma diverso.
+    \item \textbf{Regolarizzazione}: la self-distillation può migliorare la generalizzazione facendo apprendere un modello dalle proprie predizioni precedenti.
+\end{itemize}
+
+
+%=====================================================================
+\subsection{Distillazione sulle feature intermedie}
+%=====================================================================
+La KD classica guarda solo l'\textbf{output} del teacher. I metodi seguenti trasferiscono
+anche informazione da \textbf{dentro} la rete.
+
+\subsubsection{Similarity-Preserving KD (SP-KD)}
+\textbf{Idea.} Input semanticamente simili producono attivazioni simili in una rete
+addestrata. Oltre ai logit si chiede allo student di \textbf{preservare le similarità a
+coppie} tra gli esempi del mini-batch nello spazio delle feature. Si trasferisce la
+\emph{struttura relazionale} dei dati, non i valori delle singole feature.
+
+\textbf{Come si calcola}
+\begin{enumerate}
+    \item Si prende un mini-batch di $b$ esempi e le attivazioni di un layer:
+    per il teacher hanno forma $b\times c\times h\times w$, per lo student
+    $b\times c'\times h'\times w'$ (possono essere diverse).
+    \item Si appiattiscono: $Q_T\in\R^{b\times(c\cdot h\cdot w)}$,
+    $Q_S\in\R^{b\times(c'\cdot h'\cdot w')}$.
+    \item Si calcolano le \textbf{matrici di similarità} $b\times b$:
+    $S^T=Q_TQ_T^{\top}$ e $S^S=Q_SQ_S^{\top}$, normalizzate riga per riga. L'elemento
+    $(i,j)$ dice quanto si somigliano gli esempi $i$ e $j$.
+    \item Si minimizza la distanza tra le due matrici (norma di Frobenius):
+\end{enumerate}
+\[
+\boxed{
+\Loss_{SP}=\big\|S^T-S^S\big\|_F^2
+}
+\]
+in aggiunta alla loss KD o CE standard.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-13 193615.png}
+\end{figure}
+
+\begin{osservazione}[Perché funziona con architetture diverse]
+Le matrici di similarità sono sempre $b\times b$, qualunque sia il numero di canali o la
+risoluzione delle feature map. Teacher e student possono avere layer di dimensioni
+completamente diverse e la loss è comunque calcolabile.
+\end{osservazione}
+
+\subsubsection{Attention Transfer (AT)}
+\textbf{Idea.} Invece di confrontare direttamente le feature map, si trasferiscono le
+\textbf{mappe di attenzione spaziale}. Un'attention map indica le regioni dell'input più
+informative. Imitando l'attenzione del teacher lo student impara \emph{dove guardare},
+oltre a \emph{cosa predire}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.23\textwidth]{Immagini/Screenshot 2026-12-15 120048.png}
+\end{figure}
+
+\textbf{Come si calcola}
+\begin{enumerate}
+    \item Da una feature map con $C$ canali $F_1,\dots,F_C$ (ognuno $h\times w$) si ottiene
+    un'attention map $h\times w$ facendo la media sui canali del valore assoluto
+    elevato a $p$:
+    \[
+    A=\frac{1}{C}\sum_{c=1}^{C}|F_c|^p,\qquad p\in\{1,2\}.
+    \]
+    Si fa per teacher ($A_T$) e student ($A_S$).
+    \item Si normalizza ogni mappa a norma unitaria: $\hat A=A/\|A\|_2$.
+    \item Si minimizza
+    \[
+    \boxed{
+    \Loss_{AT}=\big\|\hat A_T-\hat A_S\big\|_2^2
+    }
+    \]
+    insieme alla CE o alla loss KD.
+\end{enumerate}
+
+La somma sui canali elimina la dipendenza dal numero di canali, quindi l'AT funziona anche
+quando teacher e student hanno architettura e profondità diverse (serve solo la stessa
+risoluzione spaziale $h\times w$ nei layer confrontati). Nelle reti per il riconoscimento
+facciale, ad esempio, le attention map di livello intermedio si accendono su occhi, naso e
+bocca, quelle di alto livello su tutta la faccia.
+
+\subsubsection{FitNets: Hints for Thin Deep Nets}
+\textbf{Idea.} Estende la KD trasferendo anche una \textbf{rappresentazione intermedia}
+del teacher, non solo i logit finali. Lo student è una rete \emph{profonda ma sottile}
+(pochi canali), difficile da addestrare da zero. Gli \emph{hint} intermedi del teacher
+gli fanno da guida.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.4\textwidth]{Immagini/Screenshot 2026-12-15 120355.png}
+\end{figure}
+\textbf{Come funziona}
+\begin{enumerate}
+    \item Si sceglie un \textbf{hint layer} nel teacher e un \textbf{guided layer} nello
+    student.
+    \item Le dimensioni di solito non coincidono, quindi si aggiunge un piccolo
+    \textbf{regressore} $r(\cdot)$ (ad esempio una conv $1\times1$ o un MLP) che porta le
+    feature dello student $f_S$ nello spazio del teacher.
+    \item Insieme alla loss KD standard sui logit si minimizza la MSE tra le feature:
+\end{enumerate}
+\[
+\boxed{
+\Loss_{\text{hint}}=\big\|r(f_S)-f_T\big\|_2^2
+}
+\]
+
+\textbf{Come si scelgono i layer.} Non c'è una regola fissa, dipende dall'architettura.
+Nel paper originale si sceglie un layer intermedio profondo del teacher (hint) e un layer
+dello student a profondità simile (guided).
+
+Grazie al regressore, FitNets funziona anche quando:
+\begin{itemize}
+    \item lo student è più profondo ma più sottile del teacher;
+    \item lo student è meno profondo ma ha un'architettura diversa;
+    \item teacher e student hanno dimensioni dei layer nascosti diverse.
+\end{itemize}
+
+\begin{center}
+\begin{tabular}{p{2.3cm}p{3.7cm}p{3.6cm}p{3.6cm}}
+\toprule
+\textbf{Metodo} & \textbf{Cosa si trasferisce} & \textbf{Loss} & \textbf{Architetture diverse?}\\
+\midrule
+KD & distribuzione di output ammorbidita & CE con temperatura & sì, serve solo lo stesso numero di classi\\
+Logit matching & logit pre-softmax & MSE sui logit & sì\\
+SP-KD & similarità tra coppie di esempi & $\|S^T-S^S\|_F^2$ & sì, matrici sempre $b\times b$\\
+AT & mappe di attenzione spaziale & $\|\hat A_T-\hat A_S\|_2^2$ & sì, se la risoluzione spaziale coincide\\
+FitNets & feature di un layer intermedio & $\|r(f_S)-f_T\|_2^2$ & sì, grazie al regressore $r$\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Confronto dei metodi teacher-student.}
+\end{center}
+
+%=====================================================================
+\subsection{Self-Knowledge Distillation (Self-KD)}
+%=====================================================================
+\begin{definizione}[Self-KD]
+Si applica la KD tra due reti con la \textbf{stessa architettura}. Teacher e student non
+differiscono per dimensione ma per l'\textbf{informazione in input}:
+\begin{itemize}
+    \item il \textbf{teacher} vede input più ricchi o più informativi;
+    \item lo \textbf{student} vede input degradati, parziali o più rumorosi.
+\end{itemize}
+La loss di distillazione spinge lo student a riprodurre le feature intermedie o le
+predizioni finali del teacher.
+\end{definizione}
+
+\textbf{Benefici}
+\begin{itemize}
+    \item la difficoltà si sposta dalla \emph{capacità del modello} all'\emph{efficienza
+    nell'uso dell'input};
+    \item lo student può \textbf{superare il teacher}, perché è costretto a estrarre pattern
+    più discriminativi da meno informazione;
+    \item utile quando mancano delle modalità o le osservazioni sono parziali.
+\end{itemize}
+
+\textbf{Esempio}: teacher che usa RGB + profondità, student che deve ottenere le stesse
+feature usando \emph{solo} RGB.
+
+\subsubsection{Applicazione: riconoscimento da video}
+Nel \emph{video-based person re-identification} bisogna riconoscere la stessa persona in
+video diversi. Con la Self-KD (metodo VKD di Porrello, Bergamini, Calderara):
+\begin{itemize}
+    \item il teacher (ResNet-50) riceve \textbf{molti frame} della persona, da più viste;
+    \item lo student (stessa ResNet-50) riceve \textbf{pochi frame} e deve produrre la
+    stessa rappresentazione.
+\end{itemize}
+Lo student è costretto a estrarre indizi spaziali e temporali più ricchi da poca evidenza
+visiva.
+
+%=====================================================================
+\subsection{Conclusioni}
+%=====================================================================
+Quando si estrae conoscenza dai dati non serve preoccuparsi di usare modelli enormi o
+ensemble troppo pesanti da mettere in produzione: se la conoscenza è stata estratta, è
+abbastanza facile trasferirne la maggior parte in un modello molto più piccolo.
+
+\begin{importante}[Da saper dire a voce]
+Il Transfer Learning è un inductive bias: si riusa ciò che un modello ha imparato su un
+task con tanti dati per ridurre l'incertezza epistemica su un task con pochi dati. Il modo
+più comune è il fine-tuning: si parte dai pesi pre-addestrati, si sceglie quali layer
+addestrare (dal linear probing a tutta la rete), con LR più basso sui primi layer e warmup;
+LP-FT evita di distorcere le feature. Il fine-tuning eredita architettura e bias del
+sorgente e richiede una copia del modello per ogni task.
+
+La Knowledge Distillation separa le due fasi: \textbf{si addestra per l'accuratezza e si
+fa deploy per l'efficienza}. Lo student impara dalle probabilità ammorbidite del teacher
+(softmax con temperatura), che contengono la dark knowledge sulle similarità tra le
+classi. Si può distillare anche dalle feature intermedie (FitNets, Attention Transfer,
+SP-KD) o tra due reti uguali che vedono input diversi (Self-KD).
+\end{importante}
+
+\begin{importante}[Da ricordare]
+\begin{itemize}
+    \item Inductive bias: $h^*=\argmin_{h\in\mathcal{H}}\Loss(h,D)$ con $h\in B$; restriction bias vs preference bias.
+    \item Transfer learning vs domain adaptation: nella DA cambia solo la distribuzione.
+    \item Fine-tuning: grande vantaggio con pochi dati, convergenza più rapida.
+    \item Linear probing = solo l'ultimo layer; usato anche per valutare un backbone.
+    \item BN nel fine-tuning: si aggiornano solo running mean e variance (SGD con LR $=0$).
+    \item KD: $\Loss=\alpha\Loss_{CE}(y,\sigma(z_s))+(1-\alpha)T^2\Loss_{CE}(\sigma(z_t/T),\sigma(z_s/T))$, in inferenza $T=1$.
+    \item Dark knowledge: probabilità delle classi non-argmax, struttura di similarità tra classi.
+    \item SP-KD, AT, FitNets distillano dalle feature intermedie; Self-KD: stessa rete, input diversi.
+\end{itemize}
+\end{importante}
+
+\subsubsection{Domande da orale}
+\begin{enumerate}
+    \item Cos'è l'incertezza epistemica e quali sono i modi per ridurla?
+    \item Cos'è l'inductive bias? Differenza tra restriction e preference bias, con esempi.
+    \item Perché il transfer learning è una forma di inductive bias? Che differenza c'è con la domain adaptation?
+    \item Perché il fine-tuning è diventato lo standard? In che regime di dati aiuta di più?
+    \item Quali layer si possono addestrare? Cos'è il linear probing e a cosa serve in letteratura?
+    \item Strategie di learning rate nel fine-tuning: uniforme, per layer, warmup.
+    \item Perché il fine-tuning può distorcere le feature e come lo risolve LP-FT?
+    \item Cosa si aggiorna della BatchNorm quando i pesi sono congelati, e perché è utile?
+    \item Limiti del fine-tuning. Cos'è il texture bias delle CNN addestrate su ImageNet?
+    \item Perché deep ensemble e reti profonde sono difficili da mettere in produzione? Spiega l'analogia degli insetti.
+    \item Scrivi la loss della Knowledge Distillation e spiega il ruolo di $T$, $\alpha$ e $T^2$.
+    \item Cos'è la dark knowledge e perché i soft target regolarizzano?
+    \item Differenza tra KD sulle probabilità e logit matching con MSE.
+    \item Come funzionano SP-KD, Attention Transfer e FitNets? Come gestiscono architetture diverse?
+    \item Cos'è la Self-KD e perché lo student può superare il teacher?
+\end{enumerate}
