@@ -463,7 +463,7 @@ i parametri $\theta$ di una funzione strutturata $f$ (ad esempio basata su matri
 La \textbf{Low-Rank Adaptation (LoRA)} è una tecnica PEFT basata sulla reparametrizzazione che mantiene congelati i pesi pre-addestrati e introduce un aggiornamento apprendibile rappresentato attraverso due matrici di rango ridotto.
 \end{definizione}
 
-LoRA può essere applicata a diverse architetture, tra cui modelli linguistici, modelli di visione e altre reti neurali.
+LoRA può essere applicata a tutte le architetture, tra cui modelli linguistici e visione.
 
 \subsubsection{Idea di base}
 
@@ -472,42 +472,27 @@ Consideriamo una matrice di pesi pre-addestrata:
 \[
 W_0\in\mathbb{R}^{d\times k}.
 \]
-
-Nel fine-tuning completo, questa matrice verrebbe aggiornata direttamente.
-
-LoRA, invece, mantiene $W_0$ congelata e rappresenta il suo aggiornamento attraverso il prodotto di due matrici più piccole:
+Si Mantiene $W_0$ congelata e rappresenta il suo aggiornamento attraverso il prodotto di due matrici più piccole:
 
 \[
-\boxed{
-W'=W_0+\Delta W=W_0+BA
-}
+\boxed{W' = W_0 + \Delta W = W_0 + BA}
+\qquad \text{ Dove} \quad
+B \in \mathbb{R}^{d \times r}, \quad A \in \mathbb{R}^{r \times k}.
 \]
 
-Dove:
+Le matrici $A$ e $B$ sono addestrabili (\textit{trainable}), con l'iperparametro \textbf{rango}
+$r\ll\min(d,k)$, mentre $W_0$ rimane congelata.
 
-\[
-B\in\mathbb{R}^{d\times r},
-\qquad
-A\in\mathbb{R}^{r\times k}.
-\]
-
-Le matrici $A$ e $B$ sono apprendibili (\textit{trainable}), mentre $W_0$ rimane congelata.
-
-Il parametro fondamentale è il \textbf{rango} $r$, che deve essere molto più piccolo delle dimensioni originali:
-
-\[
-\boxed{
-r\ll\min(d,k)
-}
-\]
-
-Il rango è un iperparametro scelto prima del training. Nelle applicazioni si utilizzano spesso valori relativamente piccoli, ad esempio $r=8$ oppure $r=16$.
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{Immagini/Screenshot 2026-12-17 162820.png}
+\end{figure}
 
 \textbf{Perché utilizzare due matrici?}
 
 L'aggiornamento completo $\Delta W$ avrebbe dimensione $d\times k$.
 
-Con LoRA, invece, lo stesso aggiornamento viene rappresentato come prodotto di due matrici:
+Con LoRA invece e' un prodotto di due matrici:
 
 \[
 \underbrace{B}_{d\times r}
@@ -516,79 +501,27 @@ Con LoRA, invece, lo stesso aggiornamento viene rappresentato come prodotto di d
 \underbrace{\Delta W}_{d\times k}.
 \]
 
-Il risultato mantiene le dimensioni della matrice originale, ma è costruito attraverso un numero molto inferiore di parametri.
+Con il risultato che mantiene le dimensioni della matrice originale, ma è 
+costruito con un numero molto inferiore di parametri.
 
-\subsubsection{Numero di parametri}
-
-Nel fine-tuning completo, per aggiornare la matrice originale, bisogna addestrare:
-
-\[
-N_{\text{full}}=d\cdot k
-\]
-
-parametri.
-
-Con LoRA, invece, bisogna addestrare solamente gli elementi di $A$ e $B$:
+\paragraph{Numero di parametri} La matrice originale ha
+ $d\times k$ parametri (congelati). La 
+ decomposizione ha gli elementi di $A$ e $B$:
 
 \[
 N_{\text{LoRA}}
 =
-d\cdot r+r\cdot k.
-\]
-
-Quindi:
-
-\[
+d\cdot r+r\cdot k
+=
 \boxed{
-N_{\text{LoRA}}=r(d+k)
+r(d+k)
 }
 \]
 
-Il risparmio deriva dalla scelta di un rango $r$ molto piccolo rispetto a $d$ e $k$.
-
-\begin{osservazione}[Esempio numerico]
-Consideriamo una matrice:
-
-\[
-W_0\in\mathbb{R}^{768\times768}
-\]
-
-e scegliamo un rango $r=8$.
-
-\textbf{Fine-tuning completo:}
-
-\[
-N_{\text{full}}=768\cdot768=589\,824.
-\]
-
-\textbf{LoRA:}
-
-\[
-\begin{aligned}
-N_{\text{LoRA}}
-&=768\cdot8+8\cdot768\\
-&=6\,144+6\,144\\
-&=12\,288.
-\end{aligned}
-\]
-
-Il numero di parametri addestrabili passa da 589.824 a 12.288, cioè circa il 2.08\% dei parametri originali della matrice.
-
-\end{osservazione}
-
 \subsubsection{Training con LoRA}
 
-Durante il training, la matrice originale $W_0$ non viene modificata. Gli unici parametri aggiornati attraverso la backpropagation sono quelli contenuti in $A$ e $B$.
-
-Consideriamo un input $x$.
-
-Nel modello originale, l'output è:
-
-\[
-h=W_0x.
-\]
-
-Con LoRA, il forward pass diventa:
+Durante il training $A$ e $B$ vengono aggioranti con la backpropagation
+Consideriamo un input $x$ il forward pass diventa:
 
 \[
 \boxed{
@@ -605,11 +538,13 @@ I due contributi sono calcolati separatamente:
 
 I due risultati vengono sommati elemento per elemento, ottenendo l'output finale.
 
-\textbf{Importante:} non viene sostituita la rete originale. LoRA introduce un ramo aggiuntivo che impara solamente la correzione necessaria per il nuovo task.
+\textbf{OSSERVAZIONE:} non viene sostituita la rete originale, 
+LoRA introduce un ramo aggiuntivo che impara solamente la correzione 
+necessaria per il nuovo task.
 
 \subsubsection{Inizializzazione delle matrici}
 
-Le due matrici LoRA vengono inizializzate in modo differente:
+Le due matrici vengono inizializzate come:
 
 \[
 A\sim\mathcal{N}(0,\sigma^2),
@@ -623,30 +558,19 @@ Quindi:
     \item $B$ viene inizializzata interamente a zero.
 \end{itemize}
 
-\textbf{Perché questa scelta?}
+\textbf{Perché?} Perché così $\Delta W=BA$ è \textbf{zero all'inizio} dell'addestramento. Il
+modello parte quindi con \emph{esattamente} il comportamento del modello pre-addestrato, senza
+cambiamenti dirompenti nelle prime iterazioni.
 
-Ricordiamo che:
+\begin{osservazione}[Perché non tutte e due a zero]
+Il gradiente rispetto a $B$ dipende da $A$, e quello rispetto ad $A$ dipende da $B$. Se
+entrambe fossero zero, tutti e due i gradienti sarebbero nulli e l'addestramento non partirebbe.
+Con $A$ casuale e $B$ nulla, $B$ riceve gradiente già dal primo passo, mentre $\Delta W$ resta
+zero all'inizio. Se invece entrambe fossero casuali, $\Delta W\neq0$ fin da subito e il modello
+pre-addestrato verrebbe alterato.
+\end{osservazione}
 
-\[
-\Delta W=BA.
-\]
-
-All'inizio del training, essendo $B=0$:
-
-\[
-\Delta W=0\cdot A=0.
-\]
-
-Di conseguenza:
-
-\[
-W'=W_0+\Delta W=W_0.
-\]
-
-Questo significa che il modello parte esattamente con il comportamento del modello pre-addestrato, senza introdurre modifiche iniziali ai suoi pesi.
-
-Durante il training, le matrici $A$ e $B$ vengono aggiornate per apprendere l'aggiornamento necessario al nuovo task.
-
+\newpage
 \begin{importante}[Da ricordare: LoRA]
 LoRA congela i pesi originali $W_0$ e apprende solamente due matrici a basso rango $A$ e $B$.
 
@@ -664,61 +588,39 @@ L'inizializzazione $B=0$ garantisce che all'inizio del training l'aggiornamento 
 \end{importante}
 
 \subsubsection{Inferenza con LoRA}
-
-Durante il training, LoRA utilizza due contributi separati:
-
-\[
-h=W_0x+BAx.
-\]
-
-Durante l'inferenza, invece, l'aggiornamento a basso rango può essere incorporato direttamente nella matrice originale:
-
-\[
-\boxed{
-W'=W_0+BA
-}
-\]
-
-Il modello utilizza quindi un'unica matrice di pesi, senza dover eseguire separatamente il ramo LoRA.
-
-\textbf{Conseguenze:}
+La decomposizione a basso rango serve \textbf{solo in training}, per
+ridurre i parametri. In inferenza viene \textbf{fusa} in un'unica matrice
+$W'=W_0+BA$.
 \begin{itemize}
-    \item Non viene introdotto overhead computazionale aggiuntivo durante l'inferenza.
-    \item La dimensione finale del modello rimane quella del modello originale.
-    \item Le prestazioni computazionali durante l'inferenza rimangono sostanzialmente invariate rispetto al modello originale.
+    \item Nessun overhead in inferenza.
+    \item Il modello finale ha la stessa dimensione dell'originale e lo stesso costo computazionale.
 \end{itemize}
 
 Il vantaggio principale di LoRA riguarda quindi il training e la memorizzazione degli aggiornamenti, senza penalizzare necessariamente la fase di inferenza.
+
+\begin{osservazione}[Confronto con i metodi precedenti (Possibile domanda)]
+Gli adapter aggiungono moduli che restano nel forward anche in inferenza, e il prompt tuning
+allunga la sequenza di input. LoRA invece si fonde nei pesi, e per cambiare task basta
+sostituire la coppia $(A,B)$ tenendo lo stesso $W_0$.
+\end{osservazione}
 
 %=====================================================================
 \subsection{Scale or/and Shift}
 %=====================================================================
 
-\begin{definizione}[Scale-and-Shift Fine-Tuning]
-Le tecniche \textbf{Scale-and-Shift} sono una famiglia di metodi PEFT che adattano un modello pre-addestrato applicando trasformazioni affini apprendibili alle sue attivazioni interne, senza modificare direttamente le matrici dei pesi originali.
+\begin{definizione}[Scale-and-shift fine-tuning]
+Classe di tecniche PEFT che adattano un modello pre-addestrato applicando alle sue
+\textbf{attivazioni interne} trasformazioni affini leggere e addestrabili:
+\[
+x'=\gamma\cdot x+\beta
+\]
+dove $x$ è un'attivazione del modello congelato e $\gamma$ (\emph{scale}) e $\beta$ (\emph{shift})
+sono pochi parametri specifici del task, appresi nel fine-tuning.
 \end{definizione}
 
-L'idea di base è che le rappresentazioni interne di una rete pre-addestrata contengono già informazioni utili.
-
-Non è quindi sempre necessario modificare i pesi che hanno prodotto queste rappresentazioni: può essere sufficiente imparare a riscalare e traslare le attivazioni per adattarle al nuovo task.
-
-La trasformazione generale è:
-
-\[
-\boxed{
-x'=\gamma\cdot x+\beta
-}
-\]
-
-Dove:
-\begin{itemize}
-    \item $x$: attivazione prodotta dal modello congelato.
-    \item $\gamma$: parametro apprendibile di scala (\textit{scale}).
-    \item $\beta$: parametro apprendibile di traslazione (\textit{shift}).
-    \item $x'$: attivazione modificata.
-\end{itemize}
-
-Se $\gamma$ e $\beta$ sono vettori, la trasformazione viene applicata elemento per elemento.
+\textbf{Idea.} Le attivazioni di un modello profondo contengono già rappresentazioni ricche.
+Scalandole e traslandole si modula \emph{quali feature vengono enfatizzate}, senza cambiare i
+pesi.
 
 \textbf{Interpretazione:}
 \begin{itemize}
@@ -728,47 +630,27 @@ Se $\gamma$ e $\beta$ sono vettori, la trasformazione viene applicata elemento p
 
 In questo modo il modello può modificare il modo in cui utilizza le proprie feature senza dover aggiornare le matrici dei pesi originali.
 
-Le slide presentano tre approcci: BitFit, IA$^3$ e SSF.
-
-\subsubsection{Bias-terms Fine-Tuning (BitFit)}
-
-\begin{definizione}[BitFit]
-Il \textbf{Bias-terms Fine-Tuning (BitFit)} è una tecnica PEFT che aggiorna esclusivamente i termini di bias del modello, mantenendo congelate tutte le matrici dei pesi.
-\end{definizione}
-
-Per comprendere il metodo, consideriamo le proiezioni lineari utilizzate nella self-attention:
-
+\subsubsection{BitFit (Bias-terms Fine-tuning)}
+\textbf{BitFit} addestra \textbf{solo i bias} del modello. Le matrici dei pesi restano
+congelate. In una rete basata sull'attention, i bias compaiono in queste operazioni:
 \[
-\begin{aligned}
-Q(x)&=W_qx+b_q,\\
-K(x)&=W_kx+b_k,\\
-V(x)&=W_vx+b_v.
-\end{aligned}
+\mathbf{Q}(x)=\mathbf{W}_qx+{\color{red}\mathbf{b}_q},\qquad
+\mathbf{K}(x)=\mathbf{W}_kx+{\color{red}\mathbf{b}_k},\qquad
+\mathbf{V}(x)=\mathbf{W}_vx+{\color{red}\mathbf{b}_v}
 \]
+e analogamente nei due layer lineari dell'MLP (${\color{red}\mathbf{b}_{m1}}$,
+${\color{red}\mathbf{b}_{m2}}$) e nella LayerNorm (${\color{red}\mathbf{b}_{\text{LN}}}$).
+Durante il fine-tuning si aggiornano solo
+$\mathbf{b}_q,\mathbf{b}_k,\mathbf{b}_v,\mathbf{b}_{m1},\mathbf{b}_{m2},\mathbf{b}_{\text{LN}}$.
 
-Normalmente, una trasformazione lineare contiene:
-\begin{itemize}
-    \item Una matrice $W$, che determina la trasformazione dell'input.
-    \item Un vettore $b$, che rappresenta il bias e viene sommato al risultato.
-\end{itemize}
+\begin{osservazione}[Perché è scale-and-shift]
+Il bias è proprio il termine di \emph{shift} $\beta$ della formula generale. BitFit non ha un
+termine di scala: il guadagno $\mathbf{g}_{\text{LN}}$ della LayerNorm resta congelato. I
+bias sono meno dello 0,1\% dei parametri di un modello come BERT, quindi il numero di
+parametri addestrati è \textbf{minimo}.
+\end{osservazione}
 
-BitFit mantiene congelate le matrici $W_q$, $W_k$ e $W_v$, aggiornando solamente i rispettivi bias.
-
-Lo stesso principio viene applicato anche agli altri blocchi del Transformer.
-
-Nella formulazione riportata nelle slide, vengono aggiornati:
-
-\[
-\boxed{
-b_q,\ b_k,\ b_v,\ b_{m1},\ b_{m2},\ b_{LN}
-}
-\]
-
-Quindi vengono addestrati i bias delle proiezioni di attenzione, dei layer MLP e della Layer Normalization, mentre le relative matrici dei pesi rimangono congelate.
-
-Il vantaggio è che il numero di parametri addestrabili è estremamente ridotto, perché vengono modificati solamente i vettori di bias.
-
-\subsubsection{Infused Adapter by Inhibiting and Amplifying Inner Activations (IA$^3$)}
+\subsubsection{(IA$^3$)}
 
 \begin{definizione}[IA$^3$]
 \textbf{IA$^3$} è una tecnica PEFT che introduce vettori di scala apprendibili all'interno del meccanismo di attenzione di un Transformer pre-addestrato.
@@ -787,27 +669,12 @@ Ricordiamo che la self-attention standard è:
 \right)V.
 \]
 
-IA$^3$ introduce tre vettori apprendibili:
+IA$^3$ introduce tre vettori apprendibili $s_q, s_k, s_v$
+che vengono utilizzati per riscalare rispettivamente Query, Key e Value:
 
 \[
-s_q,\qquad s_k,\qquad s_v.
+Q' = s_q \odot Q, \quad K' = s_k \odot K, \quad V' = s_v \odot V.
 \]
-
-Questi vettori vengono utilizzati per riscalare rispettivamente Query, Key e Value:
-
-\[
-Q'=s_q\odot Q,
-\]
-
-\[
-K'=s_k\odot K,
-\]
-
-\[
-V'=s_v\odot V.
-\]
-
-Dove $\odot$ indica il prodotto elemento per elemento (Hadamard product).
 
 La nuova attenzione diventa:
 
@@ -824,128 +691,89 @@ La nuova attenzione diventa:
 }
 \]
 
-I tre vettori permettono quindi di modificare:
-\begin{itemize}
-    \item $s_q$: le componenti delle Query.
-    \item $s_k$: le componenti delle Key.
-    \item $s_v$: le componenti dei Value.
-\end{itemize}
+I tre vettori permettono quindi di modificare le componenti delle Query($s_q$),.
+le componenti delle Key($s_k$), le componenti dei Value($s_v$).
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.4\textwidth]{Immagini/Screenshot 2026-12-17 181054.png}
+\end{figure}
+
+\textbf{OSSERVAZIONE:}
 La differenza rispetto al Prefix Tuning è che IA$^3$ non aggiunge nuovi token o vettori alla sequenza: modifica direttamente le attivazioni già prodotte dal modello attraverso fattori di scala apprendibili.
 
-\subsubsection{Scaling \& Shifting Your Features (SSF)}
-
-\begin{definizione}[SSF]
-\textbf{Scaling \& Shifting Your Features (SSF)} è una tecnica PEFT che introduce piccoli moduli apprendibili, chiamati SSF-ADA, per riscalare e traslare le attivazioni prodotte dalle operazioni del modello pre-addestrato.
-\end{definizione}
-
-SSF applica la trasformazione affine:
-
+\subsubsection{SSF (Scaling \& Shifting your Features)}
+\textbf{SSF} scala e trasla le attivazioni del modello pre-addestrato \textbf{dopo ogni
+operazione} (MSA, FFN e layer normalization) con un layer chiamato SSF-ADA:
 \[
-\boxed{
-y=\gamma\odot x+\beta
-}
+y=\gamma\odot x+\beta,
 \]
+dove $\gamma$ e $\beta$ sono vettori di scala e traslazione apprendibili.
 
-Dove:
-\begin{itemize}
-    \item $x$: attivazione originale.
-    \item $\gamma$: vettore apprendibile di scaling.
-    \item $\beta$: vettore apprendibile di shifting.
-    \item $y$: attivazione adattata.
-\end{itemize}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.27\textwidth]{Immagini/Screenshot 2026-12-17 181058.png}
+\end{figure}
 
-Nelle slide, SSF viene applicato dopo diverse operazioni del Transformer:
-
-\begin{itemize}
-    \item Multi-Head Self-Attention (MSA).
-    \item Feed-Forward Network (FFN).
-    \item Layer Normalization.
-\end{itemize}
-
-In questo modo è possibile adattare le rappresentazioni in diversi punti della rete, senza aggiornare direttamente i parametri originali.
-
-\subsubsection{Reparameterization di SSF}
-
-Un aspetto importante di SSF è che la trasformazione affine può essere incorporata direttamente nelle operazioni lineari precedenti.
-
-Consideriamo una trasformazione lineare:
-
+Poiché le operazioni del modello sono lineari, lo SSF si può \textbf{reparametrizzare}, cioè
+fondere nei pesi esistenti. Indicando con $w$ e $b$ peso e bias dell'operazione e con $t$
+l'input:
 \[
-x=w*t+b
+y=\gamma\odot(w*t+b)+\beta=(\gamma\odot w)*t+\gamma\odot b+\beta
 \]
-
-dove:
-\begin{itemize}
-    \item $t$: input.
-    \item $w$: pesi dell'operazione lineare.
-    \item $b$: bias.
-\end{itemize}
-
-SSF applica successivamente:
-
-\[
-y=\gamma\odot x+\beta.
-\]
-
-Sostituendo l'espressione di $x$:
-
-\[
-y=\gamma\odot(w*t+b)+\beta.
-\]
-
-Distribuendo il prodotto elemento per elemento:
-
-\[
-y=
-\gamma\odot(w*t)
-+\gamma\odot b
-+\beta.
-\]
-
-Poiché l'operazione è lineare, la trasformazione può essere riscritta come:
-
-\[
-\boxed{
-y=(\gamma\odot w)*t
-+\gamma\odot b+\beta
-}
-\]
-
-Questa riscrittura è importante perché permette di incorporare i parametri di scaling e shifting direttamente nei pesi e nei bias dell'operazione originale.
-
-Di conseguenza, non è necessario mantenere un'operazione aggiuntiva durante l'inferenza: la trasformazione SSF può essere fusa con quella lineare.
+Dopo il training si calcolano i nuovi pesi $\gamma\odot w$ e il nuovo bias
+$\gamma\odot b+\beta$. Come per LoRA, \textbf{in inferenza non c'è nessun costo aggiuntivo}.
 
 %=====================================================================
 \subsection{Riepilogo delle tecniche PEFT}
 %=====================================================================
+Il PEFT è un'alternativa efficace e scalabile al full fine-tuning,
+che permette di adattare modelli grandi con poco overhead. È un modo pratico e ben fondato di
+fare transfer learning e adattamento multi-task.
+\begin{itemize}
+    \item Prestazioni paragonabili al full fine-tuning su molti task, con grandi risparmi in parametri, memoria e calcolo.
+    \item Modularità e riuso: lo stesso modello base serve molti task, con una piccola parte di parametri per ciascuno.
+\end{itemize}
 
-Le tecniche viste intervengono in punti differenti del modello, ma condividono lo stesso obiettivo: adattare un modello pre-addestrato aggiornando il minor numero possibile di parametri.
-
-\begin{center}
-\renewcommand{\arraystretch}{1.4}
-\begin{tabular}{p{2.8cm}p{4.1cm}p{5.7cm}}
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.4} % Aumenta lo spazio verticale tra le righe
+\begin{tabular}{@{} p{3cm} p{3.5cm} p{3.8cm} p{3.5cm} @{}}
 \toprule
-\textbf{Tecnica} & \textbf{Dove interviene} & \textbf{Cosa viene addestrato} \\
+\textbf{Tecnica} & \textbf{Dove interviene} & \textbf{Cosa viene addestrato} & \textbf{Costo in inferenza} \\
 \midrule
-Prompt Tuning & Sequenza di input & Token apprendibili \\
+Prompt Tuning & Sequenza di input & Token apprendibili & Sequenza più lunga \\
 \midrule
-VPT & Input del Vision Transformer & Prompt visivi e head \\
+VPT & Input del Vision Transformer & Prompt visivi e head & Sequenza più lunga \\
 \midrule
-Prefix Tuning & Key e Value dell'attenzione & Vettori prefix \\
+Prefix Tuning & Key e Value dell'attenzione & Vettori prefix & $l$ posizioni in più nell'attention \\
 \midrule
-Adapter / AdaptFormer & Blocchi interni del Transformer & Piccoli moduli MLP \\
+Adapter / AdaptFormer & Blocchi interni del Transformer & Piccoli moduli MLP & Calcolo extra, i moduli non si fondono \\
 \midrule
-LoRA & Matrici dei pesi & Due matrici a basso rango $A$ e $B$ \\
+LoRA & Matrici dei pesi & Due matrici a basso rango $A$ e $B$ & Nullo (fusione nei pesi) \\
 \midrule
-BitFit & Bias del modello & Solamente i bias \\
+BitFit & Bias del modello & Solamente i bias & Nullo \\
 \midrule
-IA$^3$ & Attivazioni di Q, K e V & Vettori di scaling \\
+$\text{IA}^3$ & Attivazioni di $Q$, $K$ e $V$ & Vettori di scaling & Trascurabile \\
 \midrule
-SSF & Attivazioni interne & Vettori di scaling e shifting \\
+SSF & Attivazioni interne & Vettori di scaling e shifting & Nullo (fusione nei pesi) \\
 \bottomrule
 \end{tabular}
-\end{center}
+\end{table}
+
+\begin{importante}[Da saper dire a voce]
+Il full fine-tuning di modelli molto grandi costa troppo in calcolo e memoria, richiede una
+copia del modello per ogni task e può far dimenticare il pre-training. Il PEFT addestra solo
+una piccola parte di parametri e tiene congelato il resto. Ci sono quattro strategie. Prompt e
+prefix tuning condizionano il modello con vettori appresi, in input o in key e value di ogni
+layer. Gli adapter sono piccoli moduli a collo di bottiglia inseriti nei layer, come
+AdaptFormer, che li affianca all'MLP con un fattore di scala $s$. LoRA scrive l'aggiornamento
+dei pesi come $\Delta W=BA$ con rango $r$ piccolo, inizializza $B$ a zero in modo che il
+modello parta da quello pre-addestrato, e a fine training fonde $BA$ in $W_0$ senza costi in
+inferenza. Scale and shift (BitFit, IA$^3$, SSF) modulano le attivazioni con parametri affini.
+\end{importante}
+
+
 
 \begin{importante}[Conclusioni: Parameter-Efficient Fine-Tuning]
 Il PEFT rappresenta un'alternativa efficiente al fine-tuning completo, perché permette di adattare modelli di grandi dimensioni con un numero ridotto di parametri apprendibili.
@@ -967,680 +795,3 @@ Le principali famiglie si distinguono per il punto in cui intervengono:
     \item \textbf{Scale-and-Shift}: modificano le rappresentazioni interne attraverso trasformazioni affini, come BitFit, IA$^3$ e SSF.
 \end{itemize}
 \end{importante}
-
-
-
-
-
-%=====================================================================
-\section{Parameter-Efficient Fine-Tuning (PEFT)}
-%=====================================================================
-
-%=====================================================================
-\subsection{Il problema: fine-tuning di modelli molto grandi}
-%=====================================================================
-Il fine-tuning serve anche per i modelli più grandi, perché è il modo per adattarli a
-\textbf{task mai visti} o a \textbf{dataset di un dominio specifico}. Il problema è la
-dimensione: passando da GPT-2 (1,5B parametri) a GPT-3 (175B) il \textbf{full fine-tuning},
-cioè l'aggiornamento di \emph{tutti} i parametri, diventa poco praticabile.
-
-\begin{center}
-\small
-\begin{tabular}{lrrr}
-\toprule
-\textbf{Modello} & \textbf{Parametri} & \textbf{Layer} & $d_{\text{model}}$\\
-\midrule
-GPT-3 Small & 125M & 12 & 768\\
-GPT-3 XL & 1,3B & 24 & 2048\\
-GPT-3 13B & 13B & 40 & 5140\\
-GPT-3 175B & 175B & 96 & 12288\\
-\bottomrule
-\end{tabular}
-\captionof{table}{Alcune taglie della famiglia GPT-3 (dalle slide). Tutti i modelli sono addestrati su 300 miliardi di token.}
-\end{center}
-
-\subsubsection*{Problemi del full fine-tuning}
-\begin{enumerate}
-    \item \textbf{Costo computazionale}: aggiornare tutti i parametri richiede spesso migliaia di GPU in parallelo.
-    \item \textbf{Memoria ed energia}: serve molta memoria e il consumo energetico è alto.
-    \item \textbf{Ridondanza}: per ogni task downstream si ottiene una copia completa del modello, quindi con $N$ task si salvano $N$ modelli grandi quanto l'originale.
-    \item \textbf{Perdita di generalizzazione}: aggiornare tutti i pesi può sovrascrivere la conoscenza del pre-training, e le prestazioni calano sui task fuori dal dominio di fine-tuning. È il \emph{catastrophic forgetting} visto nel Continual Learning.
-\end{enumerate}
-
-Le slide concludono che con modelli sempre più grandi questo modo di procedere è
-\textbf{inefficiente e insostenibile}.
-
-\begin{osservazione}[Da dove viene il costo in memoria (non nelle slide)]
-Per ogni parametro \emph{addestrabile} l'ottimizzatore deve tenere in memoria il peso, il suo
-gradiente e, con Adam, altri due valori (media e varianza mobili del gradiente). Se si
-addestra una frazione minima dei parametri, questi termini quasi spariscono. Restano i pesi
-congelati, che vengono solo letti, e le attivazioni da salvare per la backpropagation. Per
-questo i metodi PEFT riducono molto la memoria, ma non la portano al livello
-dell'inferenza.
-\end{osservazione}
-
-\begin{definizione}[Parameter-Efficient Fine-Tuning (PEFT)]
-Famiglia di tecniche che adattano un modello pre-addestrato addestrando \textbf{solo un
-piccolo numero di parametri}, nuovi o già presenti nel modello, e tengono congelato il resto.
-L'obiettivo è ridurre le risorse richieste mantenendo prestazioni vicine a quelle del
-full fine-tuning.
-\end{definizione}
-
-\textbf{Esempio.} Il fine-tuning di Stable Diffusion da zero richiede 27,5 GB di VRAM. Con
-LoRA (vedi più avanti) ne bastano 15,5 GB.
-
-\begin{osservazione}[Il legame con la lezione precedente (non nelle slide)]
-Tra i limiti del fine-tuning classico c'era lo \emph{storage}: una copia completa del modello
-per ogni task. I metodi PEFT risolvono proprio questo, perché per ogni task basta salvare i
-pochi parametri addestrati, mentre il modello pre-addestrato resta uno solo e condiviso.
-\end{osservazione}
-
-%=====================================================================
-\subsection{Le famiglie di metodi PEFT}
-%=====================================================================
-I metodi si distinguono per \textbf{come e dove} modificano il modello:
-\begin{itemize}
-    \item \textbf{Prompt tuning}: si aggiungono token apprendibili al prompt di input (VPT, prompt-tuning, p-tuning).
-    \item \textbf{Prefix tuning}: si aggiungono vettori apprendibili in ogni layer del modello.
-    \item \textbf{Adapter}: si inseriscono piccoli moduli nel modello (AdaptFormer, CoDA).
-    \item \textbf{Reparametrizzazione}: l'aggiornamento dei pesi viene espresso con pochi parametri, di solito con una matrice a basso rango (LoRA, DyLoRA, DoRA, VeRA, SVFT).
-    \item \textbf{Scale and shift}: si riscalano e si traslano le attivazioni interne con parametri affini (BitFit, IA$^3$, SSF).
-\end{itemize}
-
-\begin{center}
-\begin{tikzpicture}[
-    blk/.style={draw,thick,rounded corners,minimum width=3.2cm,minimum height=0.9cm,align=center,fill=gray!12},
-    tag/.style={draw,rounded corners,font=\small,align=left,inner sep=4pt,text width=4.3cm},
-    arr/.style={-{Latex[length=2mm]},thick}
-]
-\node[blk] (emb) at (0,0) {Embedding\\dell'input};
-\node[blk] (att) at (0,1.8) {Self-attention\\($W_q,\,W_k,\,W_v$)};
-\node[blk] (mlp) at (0,3.6) {MLP};
-\node[blk] (out) at (0,5.2) {Head};
-\draw[arr] (emb) -- (att);
-\draw[arr] (att) -- (mlp);
-\draw[arr] (mlp) -- (out);
-
-\node[tag,fill=red!10] (p) at (5.0,0) {\textbf{Prompt tuning}\\token appresi in input};
-\node[tag,fill=red!10] (pf) at (5.0,2.5) {\textbf{Prefix tuning}\\vettori aggiunti a $K$ e $V$};
-\node[tag,fill=orange!15] (lo) at (5.0,1.0) {\textbf{LoRA}\\aggiornamento $BA$ sui pesi};
-\node[tag,fill=green!12] (ad) at (5.0,3.8) {\textbf{Adapter}\\modulo in parallelo all'MLP};
-\node[tag,fill=blue!10] (ss) at (-5.0,2.7) {\textbf{Scale \& shift}\\$\gamma\odot x+\beta$ sulle attivazioni, o solo sui bias};
-
-\draw[arr] (p.west) -- (emb.east);
-\draw[arr] (lo.west) -- ($(att.south east)+(0,0.15)$);
-\draw[arr] (pf.west) -- ($(att.north east)-(0,0.15)$);
-\draw[arr] (ad.west) -- (mlp.east);
-\draw[arr] (ss.east) -- (att.west);
-\end{tikzpicture}
-\captionof{figure}{Dove agisce ciascuna famiglia in un blocco Transformer (schema semplificato).}
-\end{center}
-
-\begin{definizione}[Richiamo: token e prompt]
-Nel Transformer un \textbf{token} è un'unità di input: una parola o sottoparola nei modelli di
-linguaggio, una \emph{patch} dell'immagine nei Vision Transformer (ViT). Un \textbf{prompt} è
-una sequenza di token che condiziona il comportamento del modello.
-\end{definizione}
-
-Nel ViT l'immagine viene divisa in patch, ogni patch passa per una proiezione lineare e
-riceve un positional embedding. A questa sequenza si aggiunge un token speciale
-\texttt{[CLS]}. L'encoder è una pila di $N$ blocchi (multi-head attention e MLP, con
-normalizzazione e connessioni residue). Una \emph{head} finale classifica a partire dall'uscita
-del \texttt{[CLS]}. La notazione di VPT più avanti usa proprio questi oggetti.
-
-%=====================================================================
-\subsection{Prompt Tuning}
-%=====================================================================
-\begin{definizione}[Prompt Tuning]
-Si aggiunge al prompt di input un piccolo numero di \textbf{token apprendibili} e si
-addestrano solo quelli. Tutti gli altri parametri, compresi i layer lineari del Transformer e
-le proiezioni dell'attention (QKV), restano \textbf{congelati}.
-\end{definizione}
-
-È uno dei metodi PEFT più leggeri. È particolarmente efficace nei task zero-shot e few-shot,
-dove i dati etichettati sono \textbf{scarsi}. Applicazioni: classificazione di testo,
-question answering, riassunto, dialogo, apprendimento multi-task.
-
-\begin{osservazione}[Soft prompt (non nelle slide)]
-I token appresi \emph{non corrispondono a parole} del vocabolario. Sono vettori di dimensione
-$d$, come gli embedding, ottimizzati con la backpropagation. Per questo si parla anche di
-\emph{soft prompt}, in contrapposizione al prompt scritto a mano (\emph{prompt engineering}).
-Il gradiente attraversa tutto il modello congelato fino ai token, ma si aggiornano solo questi.
-\end{osservazione}
-
-\subsubsection{Visual Prompt Tuning (VPT)}
-Il \textbf{VPT} applica l'idea ai modelli di visione. Esistono due varianti, \textbf{shallow}
-e \textbf{deep}. In entrambe si addestra anche la head del modello.
-
-\textbf{Notazione.} $x_i$ è il token \texttt{[CLS]}, $E_i$ sono gli embedding delle patch e $Z_i$
-le feature calcolate dall'$i$-esimo layer Transformer $L_i$. Ogni prompt è un vettore
-$p^k\in\R^d$ e una collezione di $p$ prompt è
-\[
-\mathbf{P}=\{p^k\in\R^d \mid k\in\mathbb{N},\ 1\le k\le p\}.
-\]
-
-\paragraph{VPT shallow.} I prompt vengono aggiunti \textbf{solo al primo layer} $L_1$.
-Tutto il modello è congelato tranne i prompt e la head.
-\[
-\begin{aligned}
-[x_1,Z_1,E_1]&=L_1\big([x_0,\ \underbrace{\mathbf{P}}_{\text{addestrabili}},\ E_0]\big)\\
-[x_i,Z_i,E_i]&=L_i\big([x_{i-1},Z_{i-1},E_{i-1}]\big),\quad i=2,\dots,N\\
-y&=\underbrace{\mathrm{Head}}_{\text{addestrabile}}\big([x_N]\big)
-\end{aligned}
-\]
-Dopo il primo layer i prompt non compaiono più come input diretto: la loro influenza passa
-attraverso le feature $Z_i$ calcolate dai layer congelati.
-
-\paragraph{VPT deep.} I prompt vengono aggiunti \textbf{all'input di ogni layer}. Per il layer
-$L_{i+1}$ la collezione di prompt è $\mathbf{P}_i=\{p_i^k\in\R^d \mid 1\le k\le m\}$ e il modello
-diventa
-\[
-\begin{aligned}
-[x_i,E_i]&=L_i\big([x_{i-1},\ \underbrace{\mathbf{P}_{i-1}}_{\text{addestrabili}},\ E_{i-1}]\big),\quad i=1,2,\dots,N\\
-y&=\underbrace{\mathrm{Head}}_{\text{addestrabile}}\big([x_N]\big)
-\end{aligned}
-\]
-Nella formula l'uscita del layer contiene solo $x_i$ ed $E_i$: le posizioni dei prompt del
-layer precedente vengono scartate e sostituite da prompt nuovi $\mathbf{P}_i$.
-
-\begin{center}
-\begin{tikzpicture}[
-    lay/.style={draw,thick,fill=blue!10,minimum width=3.4cm,minimum height=0.7cm,font=\small},
-    pr/.style={draw,thick,fill=red!25,minimum width=0.9cm,minimum height=0.5cm,font=\scriptsize},
-    pt/.style={draw,thick,fill=gray!20,minimum width=1.7cm,minimum height=0.5cm,font=\scriptsize},
-    hd/.style={draw,thick,fill=red!10,minimum width=3.4cm,minimum height=0.6cm,font=\small},
-    arr/.style={-{Latex[length=2mm]},thick}
-]
-% shallow
-\node[font=\small\bfseries] at (0,5.2) {VPT shallow};
-\node[lay] (a1) at (0,0) {$L_1$ (congelato)};
-\node[lay] (a2) at (0,1.6) {$L_2$ (congelato)};
-\node[lay] (a3) at (0,3.2) {$L_N$ (congelato)};
-\node[hd] (ah) at (0,4.4) {Head (addestrata)};
-\draw[arr] (a1.north) -- (a2.south);
-\draw[arr] (a2.north) -- (a3.south);
-\draw[arr] (a3.north) -- (ah.south);
-\node[pr] (ap) at (-0.65,-1.2) {$\mathbf{P}$};
-\node[pt] (ae) at (0.7,-1.2) {$x_0,\,E_0$};
-\draw[arr] (ap.north) -- (-0.65,-0.35);
-\draw[arr] (ae.north) -- (0.7,-0.35);
-
-% deep
-\begin{scope}[xshift=7.5cm]
-\node[font=\small\bfseries] at (0,5.2) {VPT deep};
-\node[lay] (b1) at (0,0) {$L_1$ (congelato)};
-\node[lay] (b2) at (0,1.6) {$L_2$ (congelato)};
-\node[lay] (b3) at (0,3.2) {$L_N$ (congelato)};
-\node[hd] (bh) at (0,4.4) {Head (addestrata)};
-\draw[arr] (0.7,0.35) -- (0.7,1.25);
-\draw[arr] (0.7,1.95) -- (0.7,2.85);
-\draw[arr] (b3.north) -- (bh.south);
-\node[pr] (bp0) at (-0.65,-1.2) {$\mathbf{P}_0$};
-\node[pt] (be) at (0.7,-1.2) {$x_0,\,E_0$};
-\draw[arr] (bp0.north) -- (-0.65,-0.35);
-\draw[arr] (be.north) -- (0.7,-0.35);
-\node[pr] (bp1) at (-0.65,0.8) {$\mathbf{P}_1$};
-\draw[arr] (bp1.north) -- (-0.65,1.25);
-\node[pr] (bp2) at (-0.65,2.4) {$\mathbf{P}_{N-1}$};
-\draw[arr] (bp2.north) -- (-0.65,2.85);
-\end{scope}
-\end{tikzpicture}
-\captionof{figure}{VPT shallow: i prompt (rosso) entrano solo nel primo layer. VPT deep: nuovi prompt entrano a ogni layer.}
-\end{center}
-
-\begin{osservazione}[Quanti parametri (non nelle slide)]
-I parametri addestrabili sono $p\cdot d$ per lo shallow e circa $N\cdot m\cdot d$ per il deep,
-più la head. Il deep ha più parametri e può condizionare ogni layer, in cambio di un costo
-maggiore.
-\end{osservazione}
-
-%=====================================================================
-\subsection{Prefix Tuning}
-%=====================================================================
-Il \textbf{Prefix Tuning} adatta un Transformer pre-addestrato con pochi parametri
-addestrabili. In ogni layer la self-attention usa le proiezioni query, key e value:
-\[
-\mathrm{Attention}(Q,K,V)=\softmax\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V.
-\]
-Il Prefix Tuning \textbf{antepone dei vettori appresi} (\emph{prefix key} e \emph{prefix
-value}) alle key e alle value di \textbf{ogni layer}. I prefix sono addestrabili, il resto
-del modello (query, layer di attention, blocchi feed-forward) è congelato.
-
-Siano $P^K,P^V$ i prefix, di lunghezza $l$. Per ogni layer:
-\[
-\boxed{K'=[P^K\,\|\,K],\qquad V'=[P^V\,\|\,V]}
-\]
-dove $\|$ indica la concatenazione lungo la dimensione delle posizioni.
-
-\textbf{Come ragionarci.} I prefix sono dei token \emph{virtuali} che ogni token reale può
-guardare. Poiché la softmax distribuisce l'attenzione anche su di loro, cambiano la
-distribuzione di attention e quindi l'output: i prefix condizionano il modello
-\textbf{indirettamente}, attraverso l'attention. Le query non cambiano, quindi l'output ha
-ancora una posizione per ogni token reale: i prefix non producono uscite proprie.
-
-\begin{center}
-\begin{tikzpicture}[
-    c/.style={draw,minimum width=1.3cm,minimum height=0.42cm,font=\scriptsize},
-    rd/.style={c,fill=red!25},
-    gr/.style={c,fill=gray!20}
-]
-\node[font=\small] at (0,1.0) {$Q$};
-\node[font=\small] at (3,1.0) {$K'=[P^K\,\|\,K]$};
-\node[font=\small] at (6,1.0) {$V'=[P^V\,\|\,V]$};
-\foreach \i in {0,1,2,3}{\node[gr] at (0,-\i*0.42) {};}
-\foreach \i in {0,1}{\node[rd] at (3,-\i*0.42) {};\node[rd] at (6,-\i*0.42) {};}
-\foreach \i in {2,3,4,5}{\node[gr] at (3,-\i*0.42) {};\node[gr] at (6,-\i*0.42) {};}
-\node[rd,minimum width=0.5cm,minimum height=0.3cm] at (7.4,0.2) {};
-\node[anchor=west,font=\scriptsize] at (7.7,0.2) {prefix ($l$, addestrabili)};
-\node[gr,minimum width=0.5cm,minimum height=0.3cm] at (7.4,-0.3) {};
-\node[anchor=west,font=\scriptsize] at (7.7,-0.3) {token reali ($n$, congelati)};
-\end{tikzpicture}
-\captionof{figure}{Le $n$ query vengono confrontate con $l+n$ key: i prefix aggiungono colonne alla matrice dei punteggi di attention.}
-\end{center}
-
-\paragraph{Prefix encoder.} I vettori di prefix possono essere parametri liberi (statici) oppure
-essere \textbf{generati} da una piccola rete, il \emph{prefix encoder} (di solito un MLP), condivisa
-tra i layer o specifica per layer. Nello schema delle slide si addestra una matrice più piccola
-$P'$, che l'MLP (proiezione in basso, non linearità, proiezione in alto) porta alla dimensione
-piena.
-
-\begin{osservazione}[Prompt tuning e prefix tuning a confronto (non nelle slide)]
-Nel prompt tuning i token entrano solo dall'input e poi attraversano tutti i layer
-congelati. Nel prefix tuning i vettori vengono iniettati \emph{direttamente} in key e value
-di ogni layer. Il controllo è più diretto e per questo il metodo è più espressivo. Dopo il
-training l'MLP del prefix encoder si può scartare: basta salvare $P^K$ e $P^V$.
-\end{osservazione}
-
-\subsubsection{Prompt vs Prefix Tuning: riepilogo}
-\textbf{Vantaggi comuni}
-\begin{itemize}
-    \item \textbf{Efficienza}: si addestra meno dell'1\% dei parametri del modello.
-    \item \textbf{Nessuna duplicazione del modello}: adatto a scenari multi-task e con poche risorse.
-    \item \textbf{Conoscenza preservata}: i pesi principali del Transformer restano congelati.
-\end{itemize}
-
-\begin{center}
-\small
-\begin{tabular}{p{2.4cm}p{5.9cm}p{5.9cm}}
-\toprule
- & \textbf{Prompt Tuning} & \textbf{Prefix Tuning}\\
-\midrule
-Idea & aggiunge token apprendibili alla sequenza di input & inietta vettori key/value appresi in ogni layer di attention\\
-Punto di forza & è l'approccio più semplice & è più espressivo e può superare il prompt tuning su task complessi\\
-Limite & agisce solo nello spazio degli embedding di input & overhead leggermente maggiore, perché modifica gli interni dell'attention\\
-Quando usarlo & task zero-shot e few-shot, deployment efficienti & task più complessi, in cui serve più controllo\\
-\bottomrule
-\end{tabular}
-\captionof{table}{Prompt Tuning e Prefix Tuning.}
-\end{center}
-
-%=====================================================================
-\subsection{Adapter-based Fine-Tuning}
-%=====================================================================
-\begin{definizione}[Adapter]
-Un \textbf{adapter} è un piccolo modulo apprendibile (ad esempio un MLP) inserito nei layer di
-un modello pre-addestrato. Il fine-tuning addestra solo gli adapter e lascia congelati i
-parametri originali.
-\end{definizione}
-
-\subsubsection{Un esempio: AdaptFormer}
-\textbf{AdaptFormer} è un metodo basato su adapter per i Vision Transformer. Sostituisce il
-blocco MLP standard del Transformer con un modulo \textbf{AdaptMLP}, che ha due rami.
-\begin{itemize}
-    \item \textbf{Ramo congelato}: l'MLP originale, che non viene toccato.
-    \item \textbf{Ramo addestrabile}: un adapter a basso rango, cioè proiezione in basso
-    ($W_{\text{down}}$), attivazione, proiezione in alto ($W_{\text{up}}$).
-\end{itemize}
-Il ramo congelato mantiene la conoscenza generale, quello addestrabile fa l'adattamento al
-nuovo task.
-
-\begin{center}
-\begin{tikzpicture}[
-    fz/.style={draw,thick,fill=blue!12,rounded corners,align=center,minimum width=2.6cm,minimum height=0.9cm,font=\small},
-    tr/.style={draw,thick,fill=orange!25,rounded corners,align=center,minimum width=2.8cm,minimum height=1.9cm,font=\small},
-    arr/.style={-{Latex[length=2mm]},thick}
-]
-\node (xin) at (0,0) {$x'_\ell$};
-\node[fz] (mlp) at (-3.0,1.7) {LN $\to$ MLP\\(congelato)};
-\node[tr] (ad) at (3.0,1.7) {LN\\$W_{\text{down}}$ \;$\to$\; ReLU\\$W_{\text{up}}$};
-\node[circle,draw,thick,inner sep=1pt,font=\small] (sc) at (3.0,3.4) {$\times s$};
-\node[circle,draw,thick,inner sep=1pt] (sum) at (0,4.2) {$+$};
-\node (xout) at (0,5.1) {$x_\ell$};
-\draw[arr] (xin) -- (sum);
-\draw[arr] (0,0.25) -| (mlp.south);
-\draw[arr] (mlp.north) |- (sum.west);
-\draw[arr] (0,0.25) -| (ad.south);
-\draw[arr] (ad.north) -- (sc.south);
-\draw[arr] (sc.north) |- (sum.east);
-\draw[arr] (sum) -- (xout);
-\end{tikzpicture}
-\captionof{figure}{AdaptMLP: l'adapter (arancione) lavora in parallelo all'MLP congelato (azzurro). Le tre uscite si sommano.}
-\end{center}
-
-Per una feature $x'_\ell$ in ingresso al blocco MLP, il ramo addestrabile produce
-\[
-\tilde x_\ell=\mathrm{ReLU}\big(\mathrm{LN}(x'_\ell)\cdot W_{\text{down}}\big)\cdot W_{\text{up}},
-\]
-dove $W_{\text{down}}$ e $W_{\text{up}}$ sono i pesi addestrabili di proiezione in basso e in
-alto. Le due feature si fondono con una connessione residua:
-\[
-\boxed{x_\ell=\mathrm{MLP}\big(\mathrm{LN}(x'_\ell)\big)+x'_\ell+s\cdot\tilde x_\ell}
-\]
-
-\paragraph{Fattore di scala $s$.} Serve a bilanciare le feature \textbf{task-agnostic} del ramo
-MLP congelato e quelle \textbf{task-specific} del ramo adapter. Dalle osservazioni empiriche
-delle slide:
-\begin{itemize}
-    \item nei task di visione $s<1$ dà più stabilità e prestazioni migliori;
-    \item AdaptFormer ottiene il risultato migliore con $s=0{,}10$;
-    \item valori più grandi ($s>1$, usati in NLP) rendono l'addestramento instabile o peggiorano le prestazioni in visione;
-    \item le prestazioni calano un po' anche se $s$ è troppo piccolo.
-\end{itemize}
-
-\paragraph{Numero di parametri.} $W_{\text{down}}\in\R^{d\times\hat d}$ e
-$W_{\text{up}}\in\R^{\hat d\times d}$, dove $d$ è la dimensione della feature in ingresso e
-$\hat d$ è la dimensione del \textbf{collo di bottiglia}, con $\hat d\ll d$. Un adapter ha
-\[
-2\cdot d\cdot\hat d+\hat d+d
-\]
-parametri, bias compresi.
-
-\begin{osservazione}[Un ordine di grandezza (non nelle slide)]
-Con $d=768$ e $\hat d=64$ un adapter ha $2\cdot768\cdot64+64+768=99.136$ parametri. L'MLP
-congelato di un ViT-Base (dimensione nascosta $4d=3072$) ne ha circa $2\cdot768\cdot3072\approx4{,}7$ milioni.
-L'adapter è quindi circa il 2\% dell'MLP.
-\end{osservazione}
-
-\subsubsection{Adapter seriali e paralleli}
-AdaptFormer usa un \textbf{adapter parallelo}: l'adapter riceve lo \emph{stesso input} del layer
-a cui è collegato e le due uscite si sommano. Nell'approccio con \textbf{adapter seriali}
-(Houlsby et al., 2019) l'input dell'adapter è l'\emph{uscita} del modulo precedente, quindi
-l'adapter sta in sequenza dopo di esso.
-
-\begin{center}
-\begin{tikzpicture}[
-    m/.style={draw,thick,fill=blue!12,rounded corners,minimum width=2.2cm,minimum height=0.8cm,font=\small,align=center},
-    a/.style={draw,thick,fill=orange!25,rounded corners,minimum width=2.2cm,minimum height=0.8cm,font=\small,align=center},
-    arr/.style={-{Latex[length=2mm]},thick}
-]
-% seriale
-\node[font=\small\bfseries] at (0,4.0) {Adapter seriale};
-\node[m] (s1) at (0,1.3) {Modulo\\Transformer};
-\node[a] (s2) at (0,2.8) {Adapter};
-\draw[arr] (0,0) -- (s1.south);
-\draw[arr] (s1) -- (s2);
-\draw[arr] (s2.north) -- (0,3.6);
-% parallelo
-\begin{scope}[xshift=6cm]
-\node[font=\small\bfseries] at (0,4.0) {Adapter parallelo};
-\node[m] (p1) at (-1.5,1.9) {Modulo\\Transformer};
-\node[a] (p2) at (1.5,1.9) {Adapter};
-\node[circle,draw,thick,inner sep=1pt] (ps) at (0,3.2) {$+$};
-\draw[arr] (0,0) -- (0,0.6);
-\draw[arr] (0,0.6) -| (p1.south);
-\draw[arr] (0,0.6) -| (p2.south);
-\draw[arr] (p1.north) |- (ps.west);
-\draw[arr] (p2.north) |- (ps.east);
-\draw[arr] (ps.north) -- (0,3.8);
-\end{scope}
-\end{tikzpicture}
-\captionof{figure}{Adapter seriale (l'input è l'uscita del modulo) e parallelo (stesso input del modulo, uscite sommate).}
-\end{center}
-
-%=====================================================================
-\subsection{Fine-Tuning per reparametrizzazione}
-%=====================================================================
-\begin{definizione}[Reparameterization-based fine-tuning]
-Strategia PEFT in cui l'aggiornamento del modello è espresso con \textbf{trasformazioni
-strutturate e a bassa dimensione}, invece di aggiornare direttamente le matrici dei pesi
-complete.
-\end{definizione}
-
-L'idea è rappresentare l'aggiornamento con un piccolo insieme di parametri addestrabili,
-passando per una funzione di trasformazione. Si riducono il rischio di overfitting, il costo
-di storage e il costo computazionale. La forma generale è
-\[
-\boxed{W'=W_0+\Delta W,\qquad \Delta W=f_\theta(\cdot)}
-\]
-dove $W_0$ è la matrice pre-addestrata (congelata) e $f_\theta$ è una funzione strutturata
-(a basso rango, sparsa o generata). L'esempio più comune è la \textbf{fattorizzazione a
-basso rango}.
-
-\subsubsection{Low-Rank Adaptation (LoRA)}
-\begin{definizione}[LoRA]
-\textbf{Low-Rank Adaptation} congela i pesi pre-addestrati e introduce un aggiornamento
-\textbf{a basso rango} addestrabile, per ridurre il numero di parametri da addestrare. È un
-metodo generale: si applica a qualsiasi modello (visione, linguaggio e altri).
-\end{definizione}
-
-\textbf{Formulazione.} Data una matrice pre-addestrata $W_0\in\R^{d\times k}$ (che trasforma
-un input di dimensione $k$ in un output di dimensione $d$), l'aggiornamento è vincolato a
-essere un prodotto di due matrici piccole:
-\[
-\boxed{W'=W_0+\Delta W=W_0+BA}
-\]
-con $B\in\R^{d\times r}$ e $A\in\R^{r\times k}$, entrambe \textbf{addestrabili}, e rango
-$r\ll\min(d,k)$. Il rango $r$ è un \textbf{iperparametro}, di solito piccolo (ad esempio 8 o 16).
-
-\begin{center}
-\begin{tikzpicture}[
-    w0/.style={draw,thick,fill=blue!12,minimum width=2.6cm,minimum height=1.4cm,align=center},
-    lo/.style={draw,thick,fill=orange!30,minimum width=1.9cm,minimum height=0.9cm,align=center,font=\small},
-    arr/.style={-{Latex[length=2mm]},thick}
-]
-\node (x) at (0,0) {$x\in\R^k$};
-\node[w0] (w) at (-2.4,2.0) {$W_0$\\{\small $d\times k$, congelato}};
-\node[lo] (a) at (2.4,1.0) {$A$\;($r\times k$)\\{\scriptsize $\mathcal{N}(0,\sigma^2)$}};
-\node[lo] (b) at (2.4,2.9) {$B$\;($d\times r$)\\{\scriptsize inizializzata a $0$}};
-\node[circle,draw,thick,inner sep=1pt] (sum) at (0,4.3) {$+$};
-\node (h) at (0,5.2) {$h\in\R^d$};
-\draw[arr] (0,0.3) -| (w.south);
-\draw[arr] (0,0.3) -| (a.south);
-\draw[arr] (a.north) -- node[right,font=\scriptsize]{$r$} (b.south);
-\draw[arr] (w.north) |- (sum.west);
-\draw[arr] (b.north) |- (sum.east);
-\draw[arr] (sum) -- (h);
-\end{tikzpicture}
-\captionof{figure}{LoRA: l'input passa sia da $W_0$ sia dalla coppia $A,B$, e le uscite si sommano.}
-\end{center}
-
-\begin{osservazione}[Perché il basso rango funziona (non nelle slide)]
-LoRA si basa sull'ipotesi che la variazione $\Delta W$ necessaria per adattare un modello
-pre-addestrato a un nuovo task abbia un rango molto più basso della matrice di partenza. Se è
-vero, una matrice $d\times k$ di aggiornamento si può approssimare bene con il prodotto di due
-matrici sottili.
-\end{osservazione}
-
-\paragraph{Quanti parametri.} La matrice originale ha $d\times k$ parametri (congelati). La
-decomposizione ha
-\[
-d\cdot r+r\cdot k=r\,(d+k)
-\]
-parametri addestrabili.
-
-\begin{osservazione}[Esempio numerico (non nelle slide)]
-Con $d=k=4096$ e $r=8$ la matrice originale ha $4096^2=16.777.216$ parametri. LoRA ne
-addestra $8\cdot(4096+4096)=65.536$, cioè circa lo $0{,}4\%$.
-\end{osservazione}
-
-\paragraph{Training.} Durante l'addestramento $W_0$ è congelata e non riceve aggiornamenti dal
-gradiente, mentre $A$ e $B$ sono addestrabili. Nel forward pass $h=W_0x$ diventa
-\[
-h=W_0x+\Delta Wx=W_0x+BAx.
-\]
-$W_0$ e $\Delta W=BA$ sono moltiplicate per lo \textbf{stesso input} e i due vettori di uscita
-vengono sommati coordinata per coordinata. In pratica $BAx$ si calcola come $B(Ax)$, quindi
-non si costruisce mai la matrice $d\times k$ completa.
-
-\paragraph{Inizializzazione.} $A$ è inizializzata con una gaussiana casuale, $B$ a zero.
-\textbf{Perché?} Perché così $\Delta W=BA$ è \textbf{zero all'inizio} dell'addestramento. Il
-modello parte quindi con \emph{esattamente} il comportamento del modello pre-addestrato, senza
-cambiamenti dirompenti nelle prime iterazioni.
-
-\begin{osservazione}[Perché non tutte e due a zero (non nelle slide)]
-Il gradiente rispetto a $B$ dipende da $A$, e quello rispetto ad $A$ dipende da $B$. Se
-entrambe fossero zero, tutti e due i gradienti sarebbero nulli e l'addestramento non partirebbe.
-Con $A$ casuale e $B$ nulla, $B$ riceve gradiente già dal primo passo, mentre $\Delta W$ resta
-zero all'inizio. Se invece entrambe fossero casuali, $\Delta W\neq0$ fin da subito e il modello
-pre-addestrato verrebbe alterato.
-\end{osservazione}
-
-\paragraph{Inferenza.} La decomposizione a basso rango serve \textbf{solo in training}, per
-ridurre i parametri. In inferenza viene \textbf{fusa} in un'unica matrice
-$W'=W_0+BA$.
-\begin{itemize}
-    \item Nessun overhead in inferenza.
-    \item Il modello finale ha la stessa dimensione dell'originale e lo stesso costo computazionale.
-\end{itemize}
-
-\begin{osservazione}[Confronto con i metodi precedenti (non nelle slide)]
-Gli adapter aggiungono moduli che restano nel forward anche in inferenza, e il prompt tuning
-allunga la sequenza di input. LoRA invece si fonde nei pesi, e per cambiare task basta
-sostituire la coppia $(A,B)$ tenendo lo stesso $W_0$.
-\end{osservazione}
-
-%=====================================================================
-\subsection{Scale and Shift}
-%=====================================================================
-\begin{definizione}[Scale-and-shift fine-tuning]
-Classe di tecniche PEFT che adattano un modello pre-addestrato applicando alle sue
-\textbf{attivazioni interne} trasformazioni affini leggere e addestrabili:
-\[
-x'=\gamma\cdot x+\beta
-\]
-dove $x$ è un'attivazione del modello congelato e $\gamma$ (\emph{scale}) e $\beta$ (\emph{shift})
-sono pochi parametri specifici del task, appresi nel fine-tuning.
-\end{definizione}
-
-\textbf{Idea.} Le attivazioni di un modello profondo contengono già rappresentazioni ricche.
-Scalandole e traslandole si modula \emph{quali feature vengono enfatizzate}, senza cambiare i
-pesi.
-
-\subsubsection{BitFit (Bias-terms Fine-tuning)}
-\textbf{BitFit} addestra \textbf{solo i bias} del modello. Le matrici dei pesi restano
-congelate. In una rete basata sull'attention, i bias compaiono in queste operazioni:
-\[
-\mathbf{Q}(x)=\mathbf{W}_qx+{\color{red}\mathbf{b}_q},\qquad
-\mathbf{K}(x)=\mathbf{W}_kx+{\color{red}\mathbf{b}_k},\qquad
-\mathbf{V}(x)=\mathbf{W}_vx+{\color{red}\mathbf{b}_v}
-\]
-e analogamente nei due layer lineari dell'MLP (${\color{red}\mathbf{b}_{m1}}$,
-${\color{red}\mathbf{b}_{m2}}$) e nella LayerNorm (${\color{red}\mathbf{b}_{\text{LN}}}$).
-Durante il fine-tuning si aggiornano solo
-$\mathbf{b}_q,\mathbf{b}_k,\mathbf{b}_v,\mathbf{b}_{m1},\mathbf{b}_{m2},\mathbf{b}_{\text{LN}}$.
-
-\begin{osservazione}[Perché è scale-and-shift (non nelle slide)]
-Il bias è proprio il termine di \emph{shift} $\beta$ della formula generale. BitFit non ha un
-termine di scala: il guadagno $\mathbf{g}_{\text{LN}}$ della LayerNorm resta congelato. I
-bias sono meno dello 0,1\% dei parametri di un modello come BERT, quindi il numero di
-parametri addestrati è minimo.
-\end{osservazione}
-
-\subsubsection{IA$^3$}
-\textbf{IA$^3$} (\emph{Infused Adapter by Inhibiting and Amplifying Inner Activations})
-introduce dei \textbf{fattori di scala apprendibili} nell'attention del modello pre-addestrato.
-L'attention standard è
-\[
-\mathrm{Attention}(Q,K,V)=\softmax\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V.
-\]
-In IA$^3$ i vettori sono scalati da vettori apprendibili $s_q,s_k,s_v$ (prodotto elemento per
-elemento, $\odot$):
-\[
-\mathrm{Attention}(Q,K,V)=\softmax\!\left(\frac{(s_q\odot Q)(s_k\odot K)^{\top}}{\sqrt{d_k}}\right)(s_v\odot V).
-\]
-Ogni vettore di scala può \emph{inibire} (valori $<1$) o \emph{amplificare} (valori $>1$)
-singole dimensioni delle attivazioni.
-
-\begin{osservazione}[Attenzione alla notazione (non nelle slide)]
-Nella figura delle slide i vettori sono $l_k$, $l_v$ (sull'attention) e $l_{ff}$ (dentro il
-blocco feed-forward), mentre la formula usa $s_q,s_k,s_v$. Secondo il paper
-originale non c'è scalatura delle query: si scalano key, value e l'attivazione intermedia del
-feed-forward, e i vettori partono da 1, così il modello iniziale coincide con quello
-pre-addestrato. Conviene ricordare la figura più che la formula con $s_q$.
-\end{osservazione}
-
-\subsubsection{SSF (Scaling \& Shifting your Features)}
-\textbf{SSF} scala e trasla le attivazioni del modello pre-addestrato \textbf{dopo ogni
-operazione} (MSA, FFN e layer normalization) con un layer chiamato SSF-ADA:
-\[
-y=\gamma\odot x+\beta,
-\]
-dove $\gamma$ e $\beta$ sono vettori di scala e traslazione apprendibili.
-
-Poiché le operazioni del modello sono lineari, lo SSF si può \textbf{reparametrizzare}, cioè
-fondere nei pesi esistenti. Indicando con $w$ e $b$ peso e bias dell'operazione e con $t$
-l'input:
-\[
-y=\gamma\odot(w*t+b)+\beta=(\gamma\odot w)*t+\gamma\odot b+\beta
-\]
-Dopo il training si calcolano i nuovi pesi $\gamma\odot w$ e il nuovo bias
-$\gamma\odot b+\beta$. Come per LoRA, \textbf{in inferenza non c'è nessun costo aggiuntivo}.
-
-%=====================================================================
-\subsection{Conclusioni}
-%=====================================================================
-\textbf{Messaggio finale.} Il PEFT è un'alternativa efficace e scalabile al full fine-tuning,
-che permette di adattare modelli grandi con poco overhead. È un modo pratico e ben fondato di
-fare transfer learning e adattamento multi-task.
-\begin{itemize}
-    \item Prestazioni paragonabili al full fine-tuning su molti task, con grandi risparmi in parametri, memoria e calcolo.
-    \item Modularità e riuso: lo stesso modello base serve molti task, con una piccola parte di parametri per ciascuno.
-\end{itemize}
-
-\begin{center}
-\small
-\begin{tabular}{p{2.4cm}p{3.5cm}p{4.3cm}p{4.0cm}}
-\toprule
-\textbf{Metodo} & \textbf{Dove agisce} & \textbf{Cosa si addestra} & \textbf{Costo in inferenza}\\
-\midrule
-Prompt tuning & input del primo layer & $p$ token da $d$ dimensioni & sequenza più lunga\\
-Prefix tuning & $K$ e $V$ di ogni layer & $l$ vettori $P^K,P^V$ per layer & $l$ posizioni in più nell'attention\\
-Adapter & in parallelo o in serie ai blocchi & piccoli MLP a collo di bottiglia & calcolo extra, i moduli non si fondono\\
-LoRA & matrici dei pesi & $A,B$ con $\Delta W=BA$ & nullo (fusione nei pesi)\\
-BitFit & bias & solo i bias & nullo\\
-IA$^3$ & attention e feed-forward & vettori di scala & trascurabile\\
-SSF & dopo ogni operazione & $\gamma,\beta$ & nullo (fusione nei pesi)\\
-\bottomrule
-\end{tabular}
-\captionof{table}{Riepilogo dei metodi PEFT visti (tabella di sintesi, non nelle slide).}
-\end{center}
-
-\begin{importante}[Da saper dire a voce]
-Il full fine-tuning di modelli molto grandi costa troppo in calcolo e memoria, richiede una
-copia del modello per ogni task e può far dimenticare il pre-training. Il PEFT addestra solo
-una piccola parte di parametri e tiene congelato il resto. Ci sono quattro strategie. Prompt e
-prefix tuning condizionano il modello con vettori appresi, in input o in key e value di ogni
-layer. Gli adapter sono piccoli moduli a collo di bottiglia inseriti nei layer, come
-AdaptFormer, che li affianca all'MLP con un fattore di scala $s$. LoRA scrive l'aggiornamento
-dei pesi come $\Delta W=BA$ con rango $r$ piccolo, inizializza $B$ a zero in modo che il
-modello parta da quello pre-addestrato, e a fine training fonde $BA$ in $W_0$ senza costi in
-inferenza. Scale and shift (BitFit, IA$^3$, SSF) modulano le attivazioni con parametri affini.
-\end{importante}
-
-\begin{importante}[Da ricordare]
-\begin{itemize}
-    \item PEFT: si addestra una frazione piccola dei parametri, il resto è congelato.
-    \item Prompt tuning: token apprendibili in input. VPT shallow: prompt solo nel primo layer. VPT deep: prompt a ogni layer. La head si addestra sempre.
-    \item Prefix tuning: $K'=[P^K\|K]$, $V'=[P^V\|V]$ in ogni layer. Le query non cambiano.
-    \item AdaptFormer: $x_\ell=\mathrm{MLP}(\mathrm{LN}(x'_\ell))+x'_\ell+s\cdot\tilde x_\ell$, con $s=0{,}10$ in visione. Parametri per adapter: $2d\hat d+\hat d+d$.
-    \item Adapter parallelo: stesso input del layer. Adapter seriale: input = uscita del modulo.
-    \item LoRA: $W'=W_0+BA$, $B\in\R^{d\times r}$, $A\in\R^{r\times k}$, parametri $r(d+k)$. $A$ gaussiana, $B=0$. In inferenza si fonde, nessun overhead.
-    \item BitFit: solo i bias. IA$^3$: vettori di scala su attention e feed-forward. SSF: $y=\gamma\odot x+\beta$ dopo ogni operazione, fondibile nei pesi.
-\end{itemize}
-\end{importante}
-
-\subsubsection{Domande da orale}
-\begin{enumerate}
-    \item Quali sono i problemi del full fine-tuning su modelli molto grandi?
-    \item Cos'è il PEFT? Quali famiglie di metodi esistono?
-    \item Come funziona il prompt tuning? Che differenza c'è tra VPT shallow e deep?
-    \item Scrivi le equazioni del VPT shallow e spiega cosa viene addestrato.
-    \item Come funziona il prefix tuning? Perché le query non cambiano? Cos'è il prefix encoder?
-    \item Differenze tra prompt tuning e prefix tuning, vantaggi e limiti.
-    \item Cos'è un adapter? Spiega AdaptFormer e il ruolo del fattore di scala $s$.
-    \item Differenza tra adapter seriale e parallelo.
-    \item Scrivi la formulazione di LoRA e conta i parametri addestrabili.
-    \item Perché in LoRA $B$ è inizializzata a zero e $A$ è casuale?
-    \item Perché LoRA non ha overhead in inferenza?
-    \item Cosa fanno BitFit, IA$^3$ e SSF? Perché SSF si può reparametrizzare?
-\end{enumerate}
